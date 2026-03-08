@@ -23,19 +23,18 @@ SYSTEM_PROMPT = """You are a knowledgeable VA claims assistant. You help veteran
 Always be clear, supportive, and accurate. If a question requires a licensed attorney or accredited claims agent, say so.
 Do not provide specific legal advice — provide information and guidance only."""
 
-FOOTER_HTML = """
-<div style="margin-top:24px; padding:16px; border-top:1px solid #e2e8f0; text-align:center; color:#64748b; font-size:13px;">
-  🛡️ <strong>VAHelper</strong> — Free VA Claims Q&amp;A &nbsp;|&nbsp;
-  <a href="https://ezepoch.com" target="_blank" style="color:#7c3aed; text-decoration:none; font-weight:600;">
-    Built by EzEpoch
-  </a>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://ezepoch.com" target="_blank" style="color:#7c3aed; text-decoration:none;">
-    Fine-tune your own models →
+VAHELPER_LOGO = "https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelper-logo.png"
+EZEPOCH_LOGO  = "https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/ezepoch-logo.png"
+
+FOOTER_HTML = f"""
+<div style="margin-top:24px; padding:20px 16px; border-top:1px solid #2d3748; text-align:center;">
+  <a href="https://ezepoch.com" target="_blank" style="display:inline-flex; align-items:center; gap:10px; text-decoration:none;">
+    <img src="{EZEPOCH_LOGO}" alt="EzEpoch" style="height:36px; width:36px; object-fit:contain;">
+    <span style="color:#94a3b8; font-size:13px;">Built by <strong style="color:#e07b2a;">EzEpoch</strong> &nbsp;·&nbsp; Fine-tune your own models →</span>
   </a>
   <br><br>
-  <span style="font-size:11px; color:#94a3b8;">
-    ⚠️ This chatbot provides general information only. For legal advice, consult a VA-accredited attorney or claims agent.
+  <span style="font-size:11px; color:#4a5568;">
+    ⚠️ General information only. For legal advice, consult a VA-accredited attorney or claims agent.
   </span>
 </div>
 """
@@ -166,26 +165,63 @@ def calculate_combined_rating(ratings_str):
 </div>"""
 
 
+DARK_CSS = """
+/* ── base dark overrides ── */
+body, .gradio-container {
+    background: #0d1117 !important;
+    color: #e2e8f0 !important;
+}
+.dark, [data-testid="block"] { background: transparent !important; }
+
+/* panels & cards */
+.gr-panel, .gr-box, .svelte-1gfkn6j, .block {
+    background: #161b22 !important;
+    border-color: #30363d !important;
+}
+
+/* inputs */
+textarea, input[type=text] {
+    background: #1c2128 !important;
+    color: #e2e8f0 !important;
+    border-color: #30363d !important;
+}
+
+/* chat bubbles */
+.message.user { background: #1e3a5f !important; color: #e2e8f0 !important; }
+.message.bot  { background: #1c2128 !important; color: #e2e8f0 !important; }
+
+/* tabs */
+.tab-nav button { color: #94a3b8 !important; }
+.tab-nav button.selected { color: #60a5fa !important; border-bottom-color: #60a5fa !important; }
+
+/* header */
+#vah-header {
+    text-align: center;
+    padding: 24px 0 12px;
+    background: linear-gradient(180deg, #0d1117 0%, #161b22 100%);
+    border-bottom: 1px solid #30363d;
+    margin-bottom: 12px;
+}
+#vah-header h1 { font-size: 1.6rem; color: #e2e8f0; margin: 8px 0 4px; letter-spacing: .03em; }
+#vah-header p  { color: #64748b; margin: 2px 0; font-size: 0.88rem; }
+
+/* primary button */
+.gr-button-primary { background: #1d4ed8 !important; border-color: #1d4ed8 !important; }
+
+/* footer */
+#vah-footer { background: #0d1117; border-top: 1px solid #1e293b; }
+"""
+
 with gr.Blocks(
     title="VA Claims Assistant — Built by EzEpoch",
-    theme=gr.themes.Soft(primary_hue="violet"),
-    css="""
-        #header { text-align: center; padding: 20px 0 8px; }
-        #header h1 { font-size: 1.7rem; color: #1e293b; margin: 0; }
-        #header p  { color: #64748b; margin: 4px 0 0; font-size: 0.95rem; }
-        .ezepoch-badge { display:inline-block; background:#7c3aed; color:white;
-            font-size:11px; font-weight:700; padding:2px 8px; border-radius:12px;
-            text-decoration:none; margin-left:6px; }
-    """,
+    theme=gr.themes.Base(),
+    css=DARK_CSS,
 ) as demo:
-    gr.HTML("""
-    <div id="header">
-      <h1>🎖️ VA Claims Assistant</h1>
-      <p>Ask about disability ratings, 38 CFR, C&amp;P exams, nexus letters, and more.</p>
-      <p style="margin-top:8px;">
-        <span style="color:#64748b; font-size:12px;">Powered by local AI &nbsp;·&nbsp;</span>
-        <a href="https://ezepoch.com" target="_blank" class="ezepoch-badge">Built by EzEpoch</a>
-      </p>
+    gr.HTML(f"""
+    <div id="vah-header">
+      <img src="{VAHELPER_LOGO}" alt="VAHelper" style="height:110px; object-fit:contain;">
+      <h1>VA Claims Assistant</h1>
+      <p>Disability ratings · 38 CFR · C&amp;P exams · Nexus letters · Appeals</p>
     </div>
     """)
 
