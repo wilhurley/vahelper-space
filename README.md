@@ -9,7 +9,7 @@ app_file: app.py
 pinned: true
 license: mit
 short_description: Free VA disability claims Q&A — built by EzEpoch
-hardware: zero-gpu
+hardware: cpu-basic
 ---
 
 # 🎖️ VA Claims Assistant
