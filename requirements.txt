@@ -2,4 +2,3 @@
 transformers>=4.40.0
 huggingface_hub
 torch
-audioop-lts
