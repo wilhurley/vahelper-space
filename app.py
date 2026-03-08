@@ -284,4 +284,4 @@ calculator will sort them for you).
             """)
 
     gr.HTML(FOOTER_HTML)
-demo.launch()
+demo.launch(server_name="0.0.0.0", server_port=7860)
