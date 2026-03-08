@@ -1,12 +1,10 @@
 """
 VA Claims Assistant — Hugging Face Space
 Powered by a fine-tuned Qwen 2.5 3B model, built by EzEpoch.
-Uses ZeroGPU (shared A100) for fast inference.
+Runs on CPU (no ZeroGPU required).
 """
 import os
 import math
-import torch
-import spaces
 import gradio as gr
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
