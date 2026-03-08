@@ -59,20 +59,17 @@ def _load():
         print("[VAHelper] Model ready.", flush=True)
 
 
-def respond(message, history):
+def respond(message: str, history: list) -> str:
     """CPU inference — lazy-loads model on first call."""
     import torch
     _load()
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    for user_msg, bot_msg in history:
-        if user_msg:
-            messages.append({"role": "user", "content": user_msg})
-        if bot_msg:
-            messages.append({"role": "assistant", "content": bot_msg})
-    messages.append({"role": "user", "content": message})
+    # Gradio 5 passes history as list of {role, content} dicts
+    msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
+    msgs.extend(history)
+    msgs.append({"role": "user", "content": message})
 
     text = _tokenizer.apply_chat_template(
-        messages,
+        msgs,
         tokenize=False,
         add_generation_prompt=True,
     )
@@ -233,6 +230,7 @@ with gr.Blocks(
         with gr.Tab("💬 Ask the AI"):
             gr.ChatInterface(
                 fn=respond,
+                type="messages",
                 examples=[
                     "What is a combined VA disability rating?",
                     "How do secondary conditions work?",
