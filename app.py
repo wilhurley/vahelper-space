@@ -5,9 +5,7 @@ Runs on cpu-basic; model lazy-loads on first request.
 """
 import os
 import math
-import torch
 import gradio as gr
-from transformers import AutoModelForCausalLM, AutoTokenizer
 
 MODEL_REPO = "wiljasonhurley/qwen2.5-3b-finetuned"
 
@@ -45,6 +43,8 @@ _model     = None
 def _load():
     global _tokenizer, _model
     if _model is None:
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
         print("[VAHelper] Loading tokenizer...", flush=True)
         _tokenizer = AutoTokenizer.from_pretrained(MODEL_REPO, trust_remote_code=True)
         print("[VAHelper] Loading model (CPU, float32)...", flush=True)
@@ -61,6 +61,7 @@ def _load():
 
 def respond(message, history):
     """CPU inference — lazy-loads model on first call."""
+    import torch
     _load()
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     for user_msg, bot_msg in history:
