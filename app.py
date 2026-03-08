@@ -5,6 +5,7 @@ Runs on cpu-basic; model lazy-loads on first request.
 """
 import os
 import math
+import torch
 import gradio as gr
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -37,21 +38,30 @@ FOOTER_HTML = f"""
 </div>
 """
 
-print("Loading tokenizer + model onto CPU...", flush=True)
-tokenizer = AutoTokenizer.from_pretrained(MODEL_REPO, trust_remote_code=True)
-model = AutoModelForCausalLM.from_pretrained(
-    MODEL_REPO,
-    torch_dtype=torch.float16,
-    device_map="cpu",         # stays on CPU until @spaces.GPU allocates A100
-    trust_remote_code=True,
-)
-model.eval()
-print("Model loaded on CPU — ZeroGPU will move it to A100 per request.", flush=True)
+# Lazy-load globals — model loads once on first message, not at startup
+_tokenizer = None
+_model     = None
+
+def _load():
+    global _tokenizer, _model
+    if _model is None:
+        print("[VAHelper] Loading tokenizer...", flush=True)
+        _tokenizer = AutoTokenizer.from_pretrained(MODEL_REPO, trust_remote_code=True)
+        print("[VAHelper] Loading model (CPU, float32)...", flush=True)
+        _model = AutoModelForCausalLM.from_pretrained(
+            MODEL_REPO,
+            torch_dtype=torch.float32,
+            device_map="cpu",
+            low_cpu_mem_usage=True,
+            trust_remote_code=True,
+        )
+        _model.eval()
+        print("[VAHelper] Model ready.", flush=True)
 
 
-@spaces.GPU(duration=60)
 def respond(message, history):
-    """Run on ZeroGPU A100 for each request."""
+    """CPU inference — lazy-loads model on first call."""
+    _load()
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     for user_msg, bot_msg in history:
         if user_msg:
@@ -60,30 +70,25 @@ def respond(message, history):
             messages.append({"role": "assistant", "content": bot_msg})
     messages.append({"role": "user", "content": message})
 
-    # Build prompt via chat template
-    text = tokenizer.apply_chat_template(
+    text = _tokenizer.apply_chat_template(
         messages,
         tokenize=False,
         add_generation_prompt=True,
     )
-    inputs = tokenizer([text], return_tensors="pt").to("cuda")
-    model.to("cuda")
+    inputs = _tokenizer([text], return_tensors="pt")
 
     with torch.no_grad():
-        output_ids = model.generate(
+        output_ids = _model.generate(
             **inputs,
             max_new_tokens=400,
             temperature=0.7,
             do_sample=True,
             repetition_penalty=1.05,
-            pad_token_id=tokenizer.eos_token_id,
+            pad_token_id=_tokenizer.eos_token_id,
         )
 
-    # Decode only the newly generated tokens
     new_tokens = output_ids[0][inputs["input_ids"].shape[1]:]
-    response = tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
-    model.to("cpu")   # free GPU memory after each call
-    return response
+    return _tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
 
 
 def calculate_combined_rating(ratings_str):
