@@ -35,7 +35,6 @@ def _load():
     _model = AutoModelForCausalLM.from_pretrained(
         MODEL_REPO,
         torch_dtype=torch.float32,
-        device_map="cpu",
         low_cpu_mem_usage=True,
         trust_remote_code=True,
     )
