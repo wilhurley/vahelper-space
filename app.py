@@ -278,6 +278,115 @@ def calculate_combined_rating(ratings_str: str) -> str:
 </div>"""
 
 
+# ── 2025 VA Disability Compensation Rates (effective Dec 1, 2024) ───────────
+# Source: VA.gov — always verify the latest at va.gov/disability/compensation-rates/
+_VA_BASE = {
+    10: 175.51,
+    20: 346.95,
+    30: 524.31,
+    40: 755.28,
+    50: 1075.16,
+    60: 1361.88,
+    70: 1716.28,
+    80: 1995.01,
+    90: 2241.91,
+    100: 3737.85,
+}
+# Add-ons per month for dependents (applicable at 30%+)
+_VA_SPOUSE       = {30:62,  40:80,  50:98,  60:117, 70:135, 80:153, 90:171, 100:307}
+_VA_CHILD_U18    = {30:33,  40:47,  50:56,  60:65,  70:74,  80:83,  90:92,  100:124}
+_VA_CHILD_SCHOOL = {30:109, 40:123, 50:137, 60:152, 70:166, 80:180, 90:195, 100:401}
+_VA_SPOUSE_AA    = 57  # flat monthly add-on if spouse receives Aid & Attendance
+
+
+def calculate_va_payment(
+    rating_str: str,
+    status: str,
+    children_u18: int,
+    children_school: int,
+) -> str:
+    """Estimate monthly VA disability compensation based on rating and dependents."""
+    try:
+        rating = int(rating_str.split("%")[0].strip())
+    except (ValueError, IndexError):
+        return "<p style='color:#ef4444;'>Please select a disability rating.</p>"
+
+    if rating not in _VA_BASE:
+        return "<p style='color:#ef4444;'>Invalid rating — use 10%–100% in 10% steps.</p>"
+
+    base = _VA_BASE[rating]
+    rows = []
+    rows.append(("Base rate (veteran)", base))
+
+    spouse_add = 0
+    aa_add = 0
+    if rating >= 30:
+        has_spouse = status in ("Married", "Married — Spouse receives Aid & Attendance")
+        if has_spouse:
+            spouse_add = _VA_SPOUSE[rating]
+            rows.append(("Spouse add-on", spouse_add))
+            if status == "Married — Spouse receives Aid & Attendance":
+                aa_add = _VA_SPOUSE_AA
+                rows.append(("Spouse Aid & Attendance add-on", aa_add))
+
+        if children_u18 > 0:
+            c_add = _VA_CHILD_U18[rating] * children_u18
+            rows.append((f"Children under 18 ({children_u18} × ${_VA_CHILD_U18[rating]:,.0f})", c_add))
+        if children_school > 0:
+            s_add = _VA_CHILD_SCHOOL[rating] * children_school
+            rows.append((f"School children 18–23 ({children_school} × ${_VA_CHILD_SCHOOL[rating]:,.0f})", s_add))
+    else:
+        if children_u18 > 0 or children_school > 0 or status != "Single":
+            rows.append(("Note: dependent add-ons apply at 30%+", 0))
+
+    total = sum(v for _, v in rows)
+    annual = total * 12
+
+    color = "#16a34a" if rating >= 70 else "#d97706" if rating >= 30 else "#6b7280"
+
+    dep_summary_parts = []
+    if status != "Single":
+        dep_summary_parts.append(status)
+    if children_u18:
+        dep_summary_parts.append(f"{children_u18} child{'ren' if children_u18>1 else ''} under 18")
+    if children_school:
+        dep_summary_parts.append(f"{children_school} school child{'ren' if children_school>1 else ''} (18–23)")
+    dep_summary = " · ".join(dep_summary_parts) if dep_summary_parts else "No dependents"
+
+    row_html = "".join(
+        f"<tr>"
+        f"<td style='padding:6px 10px;color:#94a3b8;font-size:13px;'>{label}</td>"
+        f"<td style='padding:6px 10px;text-align:right;font-weight:600;font-size:13px;color:{'#22c55e' if val>0 else '#64748b'};'>"
+        f"{'$' + f'{val:,.2f}' if val else '—'}</td>"
+        f"</tr>"
+        for label, val in rows
+    )
+
+    return f"""
+<div style="max-width:540px;margin:0 auto;font-family:system-ui,sans-serif;">
+  <div style="background:{color};color:#fff;padding:16px 20px;border-radius:10px 10px 0 0;text-align:center;">
+    <div style="font-size:12px;opacity:.9;margin-bottom:2px;">{dep_summary}</div>
+    <div style="font-size:48px;font-weight:800;line-height:1.1;">${total:,.2f}<span style="font-size:16px;font-weight:400;opacity:.85;">/mo</span></div>
+    <div style="font-size:13px;opacity:.85;margin-top:4px;">≈ ${annual:,.0f}/year &nbsp;·&nbsp; {rating}% combined rating</div>
+  </div>
+  <div style="border:1px solid #30363d;border-top:none;border-radius:0 0 10px 10px;background:#161b22;">
+    <table style="width:100%;border-collapse:collapse;">
+      {row_html}
+      <tr style="border-top:1px solid #30363d;">
+        <td style="padding:8px 10px;font-weight:700;color:#e2e8f0;">Monthly total</td>
+        <td style="padding:8px 10px;text-align:right;font-weight:800;color:#60a5fa;">$
+{total:,.2f}</td>
+      </tr>
+    </table>
+    <p style="font-size:11px;color:#475569;margin:8px 10px 10px;"
+       >Estimate based on 2025 VA rates. Rates are updated annually with COLA.
+        Verify your exact amount at <strong>va.gov/disability/compensation-rates/</strong>
+        or ask your VSO. Does not include SMC, TDIU, or other special benefits.
+    </p>
+  </div>
+</div>"""
+
+
 DARK_CSS = """
 /* ── Base ───────────────────────────────────────────────────── */
 body, .gradio-container {
@@ -588,6 +697,69 @@ with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA
         )
         calc_btn.click(fn=calculate_combined_rating, inputs=ratings_box, outputs=calc_out)
         ratings_box.submit(fn=calculate_combined_rating, inputs=ratings_box, outputs=calc_out)
+
+    with gr.Tab("💵 Payment Estimator"):
+        gr.HTML(
+            "<p style='color:#94a3b8;font-size:13px;margin:0 0 14px;'>"
+            "Estimate your monthly VA disability compensation based on your combined "
+            "rating and family situation. Based on <strong style='color:#e2e8f0;'>2025 VA rates</strong>."
+            "</p>"
+        )
+        with gr.Row():
+            pay_rating = gr.Dropdown(
+                choices=[f"{r}%" for r in range(10, 110, 10)],
+                value="70%",
+                label="Combined Disability Rating",
+                scale=2,
+            )
+            pay_status = gr.Dropdown(
+                choices=[
+                    "Single",
+                    "Married",
+                    "Married — Spouse receives Aid & Attendance",
+                ],
+                value="Single",
+                label="Marital Status",
+                scale=3,
+            )
+        with gr.Row():
+            pay_c_u18 = gr.Slider(
+                minimum=0, maximum=8, step=1, value=0,
+                label="Children under 18",
+            )
+            pay_c_school = gr.Slider(
+                minimum=0, maximum=4, step=1, value=0,
+                label="School-age children 18–23 (in qualifying program)",
+            )
+        pay_btn = gr.Button("Calculate Payment", variant="primary")
+        pay_out = gr.HTML(
+            "<p style='color:#64748b;font-size:13px;'>Select your rating and dependents, then press Calculate.</p>"
+        )
+        pay_btn.click(
+            fn=calculate_va_payment,
+            inputs=[pay_rating, pay_status, pay_c_u18, pay_c_school],
+            outputs=pay_out,
+        )
+        pay_rating.change(
+            fn=calculate_va_payment,
+            inputs=[pay_rating, pay_status, pay_c_u18, pay_c_school],
+            outputs=pay_out,
+        )
+        pay_status.change(
+            fn=calculate_va_payment,
+            inputs=[pay_rating, pay_status, pay_c_u18, pay_c_school],
+            outputs=pay_out,
+        )
+        pay_c_u18.change(
+            fn=calculate_va_payment,
+            inputs=[pay_rating, pay_status, pay_c_u18, pay_c_school],
+            outputs=pay_out,
+        )
+        pay_c_school.change(
+            fn=calculate_va_payment,
+            inputs=[pay_rating, pay_status, pay_c_u18, pay_c_school],
+            outputs=pay_out,
+        )
 
     gr.HTML(
         f'''<div style="text-align:center;padding:14px 12px;border-top:1px solid #1e293b;margin-top:8px;">
