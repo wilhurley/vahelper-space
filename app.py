@@ -396,7 +396,41 @@ SPEECH_JS = """
 """
 
 
-with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS) as demo:
+PWA_HEAD = """
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VAHelper">
+<meta name="theme-color" content="#0f172a">
+<link rel="apple-touch-icon" href="https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png">
+<script>
+  (function() {
+    var manifest = {
+      name: 'VAHelper — VA Claims Assistant',
+      short_name: 'VAHelper',
+      description: 'Free AI assistant for VA disability claims',
+      start_url: '/',
+      display: 'standalone',
+      background_color: '#0f172a',
+      theme_color: '#0f172a',
+      orientation: 'portrait-primary',
+      icons: [{
+        src: 'https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'any maskable'
+      }]
+    };
+    var blob = new Blob([JSON.stringify(manifest)], {type: 'application/manifest+json'});
+    var link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = URL.createObjectURL(blob);
+    document.head.appendChild(link);
+  })();
+<\/script>
+"""
+
+with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA_HEAD) as demo:
 
     gr.HTML(
         f'''<div style="display:flex;align-items:center;justify-content:center;gap:12px;padding:14px 16px 8px;">
