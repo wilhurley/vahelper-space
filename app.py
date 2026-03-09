@@ -513,19 +513,27 @@ div[class*="toast"], div[id*="toast"] {
 
 SPEECH_JS = """
 () => {
-  // ── Wait for Gradio to render ──────────────────────────────
-  function init() {
-    const chatInput = document.querySelector('.chat-interface textarea, #chat-input textarea');
-    const sendBtn   = document.querySelector('.chat-interface button.submit-btn, button[aria-label="Submit"]');
-    const chatbot   = document.querySelector('.chatbot');
 
-    if (!chatInput) { setTimeout(init, 600); return; }
+  // ── Floating speech bar (fixed position — always visible) ────
+  function buildBar() {
     if (document.getElementById('va-speech-bar')) return;
 
-    // ── Build speech control bar ───────────────────────────────
     const bar = document.createElement('div');
     bar.id = 'va-speech-bar';
-    bar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 4px;';
+    bar.style.cssText = [
+      'position:fixed',
+      'bottom:72px',
+      'right:16px',
+      'z-index:9999',
+      'display:flex',
+      'align-items:center',
+      'gap:8px',
+      'background:#1c2128',
+      'border:1px solid #30363d',
+      'border-radius:24px',
+      'padding:6px 12px 6px 8px',
+      'box-shadow:0 4px 16px rgba(0,0,0,.5)',
+    ].join(';');
 
     const micBtn = document.createElement('button');
     micBtn.id = 'mic-btn';
@@ -538,17 +546,15 @@ SPEECH_JS = """
     ttsBtn.innerHTML = '🔊';
 
     const statusEl = document.createElement('span');
-    statusEl.style.cssText = 'color:#64748b;font-size:12px;flex:1;';
+    statusEl.id = 'va-speech-status';
+    statusEl.style.cssText = 'color:#64748b;font-size:11px;max-width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;';
 
     bar.appendChild(micBtn);
     bar.appendChild(ttsBtn);
     bar.appendChild(statusEl);
+    document.body.appendChild(bar);
 
-    // Insert bar above the chat input row
-    chatInput.closest('.chat-interface, .block')?.querySelector('.input-row, .row')?.prepend(bar)
-      || chatInput.parentElement?.parentElement?.prepend(bar);
-
-    // ── Speech-to-Text ─────────────────────────────────────────
+    // ── Speech-to-Text ────────────────────────────────────────
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       const rec = new SpeechRecognition();
@@ -559,58 +565,132 @@ SPEECH_JS = """
       micBtn.addEventListener('click', () => {
         if (micBtn.classList.contains('active')) {
           rec.stop();
-        } else {
-          rec.start();
-          micBtn.classList.add('active');
-          statusEl.textContent = 'Listening…';
+          return;
         }
+        // Find active textarea in the chat tab
+        const ta = document.querySelector(
+          '.chat-interface textarea, [data-testid="textbox"] textarea, textarea#component-'
+            + [...document.querySelectorAll('textarea')]
+                .map((e,i)=>i).join(', textarea#component-')
+        ) || document.querySelector('textarea');
+        if (!ta) { statusEl.textContent = 'No input found'; return; }
+        window._vaTa = ta;
+        rec.start();
+        micBtn.classList.add('active');
+        statusEl.textContent = 'Listening…';
       });
 
       rec.onresult = (e) => {
         const transcript = e.results[0][0].transcript;
-        // Set Gradio textarea value via native input event
-        const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
-        nativeInputValueSetter.call(chatInput, transcript);
-        chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+        const ta = window._vaTa || document.querySelector('textarea');
+        if (ta) {
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+          setter.call(ta, transcript);
+          ta.dispatchEvent(new Event('input', { bubbles: true }));
+        }
         statusEl.textContent = '';
       };
 
       rec.onend = () => { micBtn.classList.remove('active'); };
       rec.onerror = (e) => {
         micBtn.classList.remove('active');
-        statusEl.textContent = 'Mic error: ' + e.error;
+        statusEl.textContent = 'Mic: ' + e.error;
         setTimeout(() => { statusEl.textContent = ''; }, 3000);
       };
     } else {
-      micBtn.style.opacity = '0.4';
-      micBtn.title = 'Speech recognition not supported in this browser';
+      micBtn.style.opacity = '0.3';
+      micBtn.title = 'Speech input not supported in this browser';
     }
 
-    // ── Text-to-Speech ─────────────────────────────────────────
+    // ── Text-to-Speech ────────────────────────────────────────
+    if (!window.speechSynthesis) {
+      ttsBtn.style.opacity = '0.3';
+      ttsBtn.title = 'TTS not supported in this browser';
+      return;
+    }
+
     let ttsActive = false;
 
     ttsBtn.addEventListener('click', () => {
       if (ttsActive) {
         window.speechSynthesis.cancel();
         ttsBtn.classList.remove('active');
+        ttsBtn.innerHTML = '🔊';
         ttsActive = false;
         return;
       }
-      // Grab last bot message
-      const msgs = document.querySelectorAll('.message.bot, .message.assistant, [data-testid="bot"]');
-      if (!msgs.length) { statusEl.textContent = 'No answer to read yet.'; setTimeout(()=>{statusEl.textContent='';},2000); return; }
-      const lastText = msgs[msgs.length - 1].innerText.replace(/[#*_`]/g, '').trim();
-      const utterance = new SpeechSynthesisUtterance(lastText);
+
+      const text = getLastBotText();
+      if (!text) {
+        statusEl.textContent = 'No answer yet';
+        setTimeout(() => { statusEl.textContent = ''; }, 2000);
+        return;
+      }
+
+      const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = 'en-US';
       utterance.rate = 0.95;
-      utterance.onend = () => { ttsBtn.classList.remove('active'); ttsActive = false; };
+      utterance.onstart = () => { ttsBtn.innerHTML = '⏹'; };
+      utterance.onend = utterance.onerror = () => {
+        ttsBtn.classList.remove('active');
+        ttsBtn.innerHTML = '🔊';
+        ttsActive = false;
+      };
       window.speechSynthesis.speak(utterance);
       ttsBtn.classList.add('active');
       ttsActive = true;
     });
   }
 
-  setTimeout(init, 1000);
+  // ── Grab the last bot message text (Gradio 5 compatible) ────
+  function getLastBotText() {
+    // Try every known Gradio 4/5 selector pattern
+    const attempts = [
+      // Gradio 5 type="messages"
+      '[data-testid="bot"] .prose',
+      '[data-testid="bot"]',
+      // Gradio 5 generic
+      '.message-bubble-border',
+      // Gradio 4
+      '.message.bot .prose',
+      '.message.bot',
+      '.message.assistant',
+      // Catch-all: last .message in chatbot
+      '.chatbot .message',
+      '[data-testid="chatbot"] .message',
+    ];
+
+    for (const sel of attempts) {
+      const els = document.querySelectorAll(sel);
+      if (!els.length) continue;
+      // Filter to those inside a chatbot container if possible
+      const chatbot = document.querySelector('.chatbot, [data-testid="chatbot"]');
+      const candidates = chatbot
+        ? [...els].filter(el => chatbot.contains(el))
+        : [...els];
+      if (!candidates.length) continue;
+      const raw = candidates[candidates.length - 1].innerText || '';
+      const cleaned = raw.replace(/[#*_`>]/g, '').trim();
+      if (cleaned) return cleaned;
+    }
+
+    // Last-resort: walk all text nodes inside the chatbot
+    const chatbot = document.querySelector('.chatbot, [data-testid="chatbot"]');
+    if (chatbot) {
+      const text = chatbot.innerText.trim();
+      if (text) {
+        // Return only the second half (bot turns alternate with user turns)
+        const lines = text.split('\\n').filter(l => l.trim());
+        return lines.slice(Math.ceil(lines.length / 2)).join(' ').slice(0, 2000) || text.slice(-2000);
+      }
+    }
+    return null;
+  }
+
+  // Build bar immediately + retry in case body isn't ready
+  if (document.body) buildBar(); else document.addEventListener('DOMContentLoaded', buildBar);
+  // Also rebuild if it disappears (Gradio re-renders)
+  setInterval(() => { if (!document.getElementById('va-speech-bar')) buildBar(); }, 3000);
 }
 """
 
@@ -622,32 +702,9 @@ PWA_HEAD = """
 <meta name="apple-mobile-web-app-title" content="VAHelper">
 <meta name="theme-color" content="#0f172a">
 <link rel="icon" type="image/png" href="https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png">
-<link rel="apple-touch-icon" href="https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png">
-<script>
-  (function() {
-    var manifest = {
-      name: 'VAHelper — VA Claims Assistant',
-      short_name: 'VAHelper',
-      description: 'Free AI assistant for VA disability claims',
-      start_url: '/',
-      display: 'standalone',
-      background_color: '#0f172a',
-      theme_color: '#0f172a',
-      orientation: 'portrait-primary',
-      icons: [{
-        src: 'https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png',
-        sizes: '512x512',
-        type: 'image/png',
-        purpose: 'any maskable'
-      }]
-    };
-    var blob = new Blob([JSON.stringify(manifest)], {type: 'application/manifest+json'});
-    var link = document.createElement('link');
-    link.rel = 'manifest';
-    link.href = URL.createObjectURL(blob);
-    document.head.appendChild(link);
-  })();
-<\/script>
+<link rel="apple-touch-icon" sizes="192x192" href="https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png">
+<link rel="apple-touch-icon" sizes="512x512" href="https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png">
+<link rel="manifest" href="/file=manifest.json">
 """
 
 with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA_HEAD) as demo:
@@ -794,4 +851,4 @@ with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA
     </div>'''
     )
 
-demo.launch()
+demo.launch(allowed_paths=["manifest.json"])
