@@ -1,6 +1,9 @@
 import math
+import os
+import pickle
 import spaces
 import gradio as gr
+import numpy as np
 
 MODEL_REPO = "wiljasonhurley/qwen2.5-3b-finetuned"
 
@@ -22,6 +25,60 @@ EZEPOCH_LOGO = (
 
 _tokenizer = None
 _model = None
+
+# ── RAG globals ──────────────────────────────────────────────────────────────
+_rag_index = None
+_rag_docs: list | None = None
+_rag_embedder = None
+
+
+def _load_rag() -> None:
+    """Load FAISS index + sentence-transformer embedder once at startup."""
+    global _rag_index, _rag_docs, _rag_embedder
+    if _rag_index is not None:
+        return
+    try:
+        import faiss
+        from sentence_transformers import SentenceTransformer
+        base = os.path.dirname(os.path.abspath(__file__))
+        idx_path = os.path.join(base, "va_rag.index")
+        pkl_path = os.path.join(base, "va_rag_docs.pkl")
+        if not os.path.exists(idx_path):
+            print("[VAHelper] RAG index not found, running without RAG.", flush=True)
+            return
+        print("[VAHelper] Loading RAG index ...", flush=True)
+        _rag_index = faiss.read_index(idx_path)
+        with open(pkl_path, "rb") as f:
+            _rag_docs = pickle.load(f)
+        _rag_embedder = SentenceTransformer("all-MiniLM-L6-v2", device="cpu")
+        print(f"[VAHelper] RAG ready: {_rag_index.ntotal:,} docs indexed.", flush=True)
+    except Exception as e:
+        print(f"[VAHelper] RAG load failed ({e}), running without RAG.", flush=True)
+
+
+def _retrieve(query: str, k: int = 3) -> str:
+    """Return top-k relevant chunks for query, formatted for the system prompt."""
+    if _rag_index is None or _rag_docs is None or _rag_embedder is None:
+        return ""
+    try:
+        vec = _rag_embedder.encode([query], normalize_embeddings=True)
+        _, ids = _rag_index.search(vec.astype(np.float32), k)
+        chunks = []
+        for i in ids[0]:
+            if 0 <= i < len(_rag_docs):
+                # Truncate very long chunks to keep prompt size reasonable
+                chunk = _rag_docs[i]
+                if len(chunk) > 1200:
+                    chunk = chunk[:1200] + " ..."
+                chunks.append(chunk)
+        return "\n\n---\n\n".join(chunks)
+    except Exception as e:
+        print(f"[VAHelper] RAG retrieval error: {e}", flush=True)
+        return ""
+
+
+# Pre-load RAG at module startup (fast — no GPU needed)
+_load_rag()
 
 
 def _load():
@@ -47,7 +104,18 @@ def _run_inference(message: str, history: list) -> str:
     """Core inference logic - device-agnostic."""
     import torch
     _load()
-    msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
+    # Inject retrieved VA regulatory context into system prompt
+    context = _retrieve(message, k=3)
+    if context:
+        system = (
+            SYSTEM_PROMPT
+            + "\n\nRELEVANT VA REGULATIONS AND GUIDANCE:\n"
+            + context
+            + "\n\nUse the above context when relevant to give accurate, regulation-backed answers."
+        )
+    else:
+        system = SYSTEM_PROMPT
+    msgs = [{"role": "system", "content": system}]
     msgs.extend(history)
     msgs.append({"role": "user", "content": message})
     text = _tokenizer.apply_chat_template(

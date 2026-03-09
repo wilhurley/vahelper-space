@@ -3,3 +3,5 @@ huggingface_hub
 torch
 accelerate
 spaces
+faiss-cpu
+sentence-transformers
