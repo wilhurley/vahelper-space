@@ -1,4 +1,5 @@
 import math
+import spaces
 import gradio as gr
 
 MODEL_REPO = "wiljasonhurley/qwen2.5-3b-finetuned"
@@ -42,8 +43,9 @@ def _load():
     print("[VAHelper] Model ready.", flush=True)
 
 
+@spaces.GPU
 def respond(message: str, history: list) -> str:
-    """Lazy-loads model on first call. Gradio 5 messages format."""
+    """ZeroGPU: allocates GPU only during this call."""
     import torch
     _load()
     msgs = [{"role": "system", "content": SYSTEM_PROMPT}]

@@ -1,5 +1,5 @@
---extra-index-url https://download.pytorch.org/whl/cpu
 transformers>=4.40.0
 huggingface_hub
 torch
 accelerate
+spaces
