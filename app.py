@@ -43,9 +43,8 @@ def _load():
     print("[VAHelper] Model ready.", flush=True)
 
 
-@spaces.GPU
-def respond(message: str, history: list) -> str:
-    """ZeroGPU: allocates GPU only during this call."""
+def _run_inference(message: str, history: list) -> str:
+    """Core inference logic - device-agnostic."""
     import torch
     _load()
     msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -66,6 +65,21 @@ def respond(message: str, history: list) -> str:
         )
     new_tokens = output_ids[0][inputs["input_ids"].shape[1]:]
     return _tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
+
+
+@spaces.GPU
+def _respond_gpu(message: str, history: list) -> str:
+    """ZeroGPU: allocates H200 GPU burst for this call."""
+    return _run_inference(message, history)
+
+
+def respond(message: str, history: list) -> str:
+    """Try ZeroGPU first; fall back to CPU if unavailable."""
+    try:
+        return _respond_gpu(message, history)
+    except Exception as e:
+        print(f"[VAHelper] ZeroGPU unavailable ({e}), falling back to CPU ...", flush=True)
+        return _run_inference(message, history)
 
 
 def calculate_combined_rating(ratings_str: str) -> str:
