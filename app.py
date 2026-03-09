@@ -52,7 +52,7 @@ EZEPOCH_LOGO = (
     "/resolve/main/ezepoch-logo.png"
 )
 
-_llm = None
+_llm = None  # kept for compatibility; unused
 
 # ── RAG globals ──────────────────────────────────────────────────────────────
 _rag_index = None
@@ -109,22 +109,30 @@ def _retrieve(query: str, k: int = 3) -> str:
 _load_rag()
 
 
-def _load():
-    global _llm
-    if _llm is not None:
-        return
-    from llama_cpp import Llama
-    model_path = _ensure_model()
-    print(f"[VAHelper] Loading GGUF model from {model_path} ...", flush=True)
-    _llm = Llama(
-        model_path=model_path,
-        n_ctx=8192,
-        n_threads=4,
-        n_batch=512,
-        n_gpu_layers=0,   # CPU inference — no GPU dependency on the Space
-        verbose=False,
-    )
-    print("[VAHelper] Model ready.", flush=True)
+@spaces.GPU(duration=60)
+def _infer_zero_gpu(prompt: str, max_tokens: int = 512) -> str | None:
+    """Tier 1: ZeroGPU — free A10G via HuggingFace ZeroGPU."""
+    try:
+        _load_zg_model()
+        inputs = _zg_tokenizer(prompt, return_tensors="pt").to("cuda")
+        with torch.no_grad():
+            out = _zg_model.generate(
+                **inputs,
+                max_new_tokens=max_tokens,
+                temperature=0.7,
+                do_sample=True,
+                repetition_penalty=1.05,
+                pad_token_id=_zg_tokenizer.eos_token_id,
+            )
+        new_ids = out[0][inputs.input_ids.shape[1]:]
+        text = _zg_tokenizer.decode(new_ids, skip_special_tokens=True).strip()
+        # Strip any trailing ChatML markers
+        for stop in ["<|im_end|>", "<|im_start|>"]:
+            text = text.split(stop)[0].strip()
+        return text or None
+    except Exception as e:
+        print(f"[VAHelper] ZeroGPU inference failed ({e}), trying RunPod ...", flush=True)
+        return None
 
 
 def _build_prompt(system: str, history: list, user_msg: str) -> str:
@@ -139,32 +147,8 @@ def _build_prompt(system: str, history: list, user_msg: str) -> str:
     return "\n".join(parts)
 
 
-def _infer_local_gpu(prompt: str, max_tokens: int = 512) -> str | None:
-    """Tier 1: call local RTX 3060 via Cloudflare Tunnel (OpenAI-compatible)."""
-    if not _GPU_URL:
-        return None
-    try:
-        resp = requests.post(
-            f"{_GPU_URL}/v1/completions",
-            json={
-                "prompt": prompt,
-                "max_tokens": max_tokens,
-                "temperature": 0.7,
-                "repeat_penalty": 1.05,
-                "stop": ["<|im_end|>", "<|im_start|>"],
-                "echo": False,
-            },
-            timeout=60,
-        )
-        resp.raise_for_status()
-        return resp.json()["choices"][0]["text"].strip()
-    except Exception as e:
-        print(f"[VAHelper] Local GPU unavailable ({e}), trying RunPod ...", flush=True)
-        return None
-
-
 def _infer_runpod(prompt: str, max_tokens: int = 512) -> str | None:
-    """Tier 2: RunPod serverless endpoint."""
+    """Tier 2: RunPod serverless endpoint (fallback when ZeroGPU queue is full)."""
     if not _RUNPOD_ENDPOINT or not _RUNPOD_KEY:
         return None
     try:
@@ -187,21 +171,8 @@ def _infer_runpod(prompt: str, max_tokens: int = 512) -> str | None:
 
 
 def _infer_cpu(prompt: str, max_tokens: int = 512) -> str | None:
-    """Tier 3: CPU inference on the Space itself."""
-    try:
-        _load()
-        result = _llm(
-            prompt,
-            max_tokens=max_tokens,
-            temperature=0.7,
-            repeat_penalty=1.05,
-            stop=["<|im_end|>", "<|im_start|>"],
-            echo=False,
-        )
-        return result["choices"][0]["text"].strip()
-    except Exception as e:
-        print(f"[VAHelper] CPU inference failed: {e}", flush=True)
-        return None
+    """Tier 3 (disabled): CPU inference removed — too slow for chat use."""
+    return None
 
 
 def respond(message: str, history: list) -> str:
@@ -219,7 +190,7 @@ def respond(message: str, history: list) -> str:
 
     prompt = _build_prompt(system, history, message)
 
-    result = _infer_local_gpu(prompt) or _infer_runpod(prompt) or _infer_cpu(prompt)
+    result = _infer_zero_gpu(prompt) or _infer_runpod(prompt)
     if result:
         return result
     return (
