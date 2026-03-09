@@ -201,28 +201,219 @@ def calculate_combined_rating(ratings_str: str) -> str:
 
 
 DARK_CSS = """
-body, .gradio-container { background:#0d1117 !important; color:#e2e8f0 !important; }
-.block, .panel { background:#161b22 !important; border-color:#30363d !important; }
-textarea, input { background:#1c2128 !important; color:#e2e8f0 !important;
-                  border-color:#30363d !important; }
-button.primary { background:#1d4ed8 !important; border-color:#1d4ed8 !important; }
+/* ── Base ───────────────────────────────────────────────────── */
+body, .gradio-container {
+  background: #0d1117 !important;
+  color: #e2e8f0 !important;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+}
+.block, .panel { background: #161b22 !important; border-color: #30363d !important; }
+
+/* ── Inputs ─────────────────────────────────────────────────── */
+textarea, input[type="text"], input[type="search"] {
+  background: #1c2128 !important;
+  color: #e2e8f0 !important;
+  border-color: #30363d !important;
+  border-radius: 12px !important;
+  font-size: 16px !important; /* prevents iOS zoom */
+}
+
+/* ── Buttons ────────────────────────────────────────────────── */
+button.primary, .submit-btn {
+  background: #1d4ed8 !important;
+  border-color: #1d4ed8 !important;
+  border-radius: 12px !important;
+  color: #fff !important;
+}
+button { border-radius: 10px !important; }
+
+/* ── Example questions — iPhone fix ────────────────────────── */
+.examples-holder, .examples { background: transparent !important; }
+.example, .examples button, button.example {
+  background: #1e3a5f !important;
+  color: #93c5fd !important;
+  border: 1px solid #2563eb !important;
+  border-radius: 10px !important;
+  font-size: 13px !important;
+  padding: 8px 12px !important;
+  margin: 4px !important;
+  white-space: normal !important;
+  text-align: left !important;
+}
+.example:hover, button.example:hover {
+  background: #1d4ed8 !important;
+  color: #fff !important;
+}
+
+/* ── Chat bubbles ───────────────────────────────────────────── */
+.message.user { background: #1e3a5f !important; border-radius: 16px 16px 4px 16px !important; }
+.message.bot, .message.assistant {
+  background: #1a2332 !important;
+  border-radius: 16px 16px 16px 4px !important;
+  color: #e2e8f0 !important;
+}
+
+/* ── Tabs ───────────────────────────────────────────────────── */
+.tab-nav button {
+  background: transparent !important;
+  color: #94a3b8 !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  font-weight: 600 !important;
+}
+.tab-nav button.selected {
+  color: #60a5fa !important;
+  border-bottom-color: #2563eb !important;
+}
+
+/* ── Mobile app feel ────────────────────────────────────────── */
+@media (max-width: 640px) {
+  .gradio-container { padding: 0 !important; }
+  .contain { max-width: 100% !important; padding: 0 8px !important; }
+  .chatbot { border-radius: 0 !important; }
+  footer { display: none !important; }
+}
+
+/* ── Speech buttons ─────────────────────────────────────────── */
+#mic-btn, #tts-btn {
+  background: #1c2128 !important;
+  border: 1px solid #30363d !important;
+  border-radius: 50% !important;
+  width: 42px !important;
+  height: 42px !important;
+  font-size: 20px !important;
+  cursor: pointer !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  transition: background 0.2s !important;
+}
+#mic-btn.active { background: #7f1d1d !important; border-color: #ef4444 !important; }
+#tts-btn.active { background: #14532d !important; border-color: #22c55e !important; }
+"""
+
+SPEECH_JS = """
+() => {
+  // ── Wait for Gradio to render ──────────────────────────────
+  function init() {
+    const chatInput = document.querySelector('.chat-interface textarea, #chat-input textarea');
+    const sendBtn   = document.querySelector('.chat-interface button.submit-btn, button[aria-label="Submit"]');
+    const chatbot   = document.querySelector('.chatbot');
+
+    if (!chatInput) { setTimeout(init, 600); return; }
+    if (document.getElementById('va-speech-bar')) return;
+
+    // ── Build speech control bar ───────────────────────────────
+    const bar = document.createElement('div');
+    bar.id = 'va-speech-bar';
+    bar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 4px;';
+
+    const micBtn = document.createElement('button');
+    micBtn.id = 'mic-btn';
+    micBtn.title = 'Speak your question';
+    micBtn.innerHTML = '🎤';
+
+    const ttsBtn = document.createElement('button');
+    ttsBtn.id = 'tts-btn';
+    ttsBtn.title = 'Read last answer aloud';
+    ttsBtn.innerHTML = '🔊';
+
+    const statusEl = document.createElement('span');
+    statusEl.style.cssText = 'color:#64748b;font-size:12px;flex:1;';
+
+    bar.appendChild(micBtn);
+    bar.appendChild(ttsBtn);
+    bar.appendChild(statusEl);
+
+    // Insert bar above the chat input row
+    chatInput.closest('.chat-interface, .block')?.querySelector('.input-row, .row')?.prepend(bar)
+      || chatInput.parentElement?.parentElement?.prepend(bar);
+
+    // ── Speech-to-Text ─────────────────────────────────────────
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      const rec = new SpeechRecognition();
+      rec.lang = 'en-US';
+      rec.continuous = false;
+      rec.interimResults = false;
+
+      micBtn.addEventListener('click', () => {
+        if (micBtn.classList.contains('active')) {
+          rec.stop();
+        } else {
+          rec.start();
+          micBtn.classList.add('active');
+          statusEl.textContent = 'Listening…';
+        }
+      });
+
+      rec.onresult = (e) => {
+        const transcript = e.results[0][0].transcript;
+        // Set Gradio textarea value via native input event
+        const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+        nativeInputValueSetter.call(chatInput, transcript);
+        chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+        statusEl.textContent = '';
+      };
+
+      rec.onend = () => { micBtn.classList.remove('active'); };
+      rec.onerror = (e) => {
+        micBtn.classList.remove('active');
+        statusEl.textContent = 'Mic error: ' + e.error;
+        setTimeout(() => { statusEl.textContent = ''; }, 3000);
+      };
+    } else {
+      micBtn.style.opacity = '0.4';
+      micBtn.title = 'Speech recognition not supported in this browser';
+    }
+
+    // ── Text-to-Speech ─────────────────────────────────────────
+    let ttsActive = false;
+
+    ttsBtn.addEventListener('click', () => {
+      if (ttsActive) {
+        window.speechSynthesis.cancel();
+        ttsBtn.classList.remove('active');
+        ttsActive = false;
+        return;
+      }
+      // Grab last bot message
+      const msgs = document.querySelectorAll('.message.bot, .message.assistant, [data-testid="bot"]');
+      if (!msgs.length) { statusEl.textContent = 'No answer to read yet.'; setTimeout(()=>{statusEl.textContent='';},2000); return; }
+      const lastText = msgs[msgs.length - 1].innerText.replace(/[#*_`]/g, '').trim();
+      const utterance = new SpeechSynthesisUtterance(lastText);
+      utterance.lang = 'en-US';
+      utterance.rate = 0.95;
+      utterance.onend = () => { ttsBtn.classList.remove('active'); ttsActive = false; };
+      window.speechSynthesis.speak(utterance);
+      ttsBtn.classList.add('active');
+      ttsActive = true;
+    });
+  }
+
+  setTimeout(init, 1000);
+}
 """
 
 
-with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS) as demo:
+with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS) as demo:
 
     gr.HTML(
-        f'''<div style="text-align:center;padding:20px 0 10px;">
-      <img src="{VAHELPER_LOGO}" alt="VAHelper" style="height:100px;object-fit:contain;">
-      <h1 style="color:#e2e8f0;font-size:1.5rem;margin:8px 0 4px;">VA Claims Assistant</h1>
-      <p style="color:#64748b;font-size:.88rem;margin:0;">
-        Disability ratings &middot; 38 CFR &middot; C&amp;P exams
+        f'''<div style="text-align:center;padding:20px 0 8px;">
+      <img src="{VAHELPER_LOGO}" alt="VAHelper"
+           style="height:80px;object-fit:contain;"
+           onerror="this.style.display='none'">
+      <h1 style="color:#e2e8f0;font-size:1.4rem;margin:8px 0 3px;font-weight:700;">
+        VA Claims Assistant
+      </h1>
+      <p style="color:#64748b;font-size:.83rem;margin:0;">
+        38 CFR &middot; Disability ratings &middot; C&amp;P exams
         &middot; Nexus letters &middot; Appeals
       </p>
     </div>'''
     )
 
-    with gr.Tab("Chat with the AI"):
+    with gr.Tab("💬 Chat"):
         gr.ChatInterface(
             fn=respond,
             type="messages",
@@ -233,38 +424,53 @@ with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS) as demo:
                 "What is a nexus letter and do I need one?",
                 "How do I appeal a denied VA claim?",
             ],
+            chatbot=gr.Chatbot(height=420, bubble_full_width=False),
         )
 
-    with gr.Tab("Combined Ratings Calculator"):
-        gr.Markdown(
-            "### VA Combined Ratings - Whole Person Method\n"
-            "The VA applies each rating to your **remaining** whole person."
-        )
+    with gr.Tab("🧮 Ratings Calculator"):
+        gr.HTML("<p style='color:#94a3b8;font-size:13px;margin:0 0 12px;'>The VA applies each rating to your <strong>remaining</strong> whole person — not a simple sum.</p>")
         with gr.Row():
             ratings_box = gr.Textbox(
-                label="Ratings (comma-separated)",
-                placeholder="50, 30, 20, 10",
+                label="Your ratings (comma-separated)",
+                placeholder="e.g. 50, 30, 20, 10",
                 scale=4,
             )
             calc_btn = gr.Button("Calculate", variant="primary", scale=1)
         calc_out = gr.HTML(
-            "<p style='color:#94a3b8;font-size:13px;'>Enter ratings above.</p>"
+            "<p style='color:#64748b;font-size:13px;'>Enter your ratings above and press Calculate.</p>"
         )
         calc_btn.click(fn=calculate_combined_rating, inputs=ratings_box, outputs=calc_out)
         ratings_box.submit(fn=calculate_combined_rating, inputs=ratings_box, outputs=calc_out)
 
     gr.HTML(
-        f'''<div style="text-align:center;padding:16px;border-top:1px solid #2d3748;margin-top:12px;">
+        f'''<div style="text-align:center;padding:14px 12px;border-top:1px solid #1e293b;margin-top:8px;">
+
+      <!-- Donate -->
+      <a href="https://ko-fi.com/vahelper" target="_blank"
+         style="display:inline-flex;align-items:center;gap:6px;background:#1c2128;
+                border:1px solid #30363d;border-radius:20px;padding:7px 16px;
+                text-decoration:none;margin-bottom:10px;">
+        <span style="font-size:18px;">☕</span>
+        <span style="color:#e2e8f0;font-size:13px;font-weight:600;">Support this project on Ko-fi</span>
+      </a>
+
+      <br>
+
+      <!-- Built by -->
       <a href="https://ezepoch.com" target="_blank"
-         style="display:inline-flex;align-items:center;gap:8px;text-decoration:none;justify-content:center;">
-        <img src="{EZEPOCH_LOGO}" alt="EzEpoch" style="height:32px;width:32px;object-fit:contain;">
-        <span style="color:#94a3b8;font-size:13px;">
+         style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;justify-content:center;">
+        <img src="{EZEPOCH_LOGO}" alt="EzEpoch"
+             style="height:24px;width:24px;object-fit:contain;"
+             onerror="this.style.display='none'">
+        <span style="color:#64748b;font-size:12px;">
           Built by <strong style="color:#e07b2a;">EzEpoch</strong>
           &nbsp;&middot;&nbsp; Fine-tune your own AI models
         </span>
-      </a><br>
-      <small style="color:#4a5568;font-size:11px;">
-        General information only. Consult a VA-accredited attorney for legal advice.
+      </a>
+
+      <br>
+      <small style="color:#374151;font-size:11px;">
+        General information only &mdash; not legal advice. Consult a VA-accredited attorney for your specific situation.
       </small>
     </div>'''
     )
