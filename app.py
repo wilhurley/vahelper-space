@@ -246,11 +246,43 @@ button { border-radius: 10px !important; }
 }
 
 /* ── Chat bubbles ───────────────────────────────────────────── */
-.message.user { background: #1e3a5f !important; border-radius: 16px 16px 4px 16px !important; }
-.message.bot, .message.assistant {
-  background: #1a2332 !important;
-  border-radius: 16px 16px 16px 4px !important;
+/* User bubble — explicit text color critical for iOS Safari */
+.message.user,
+.message.user *,
+[data-testid="user"],
+[data-testid="user"] * {
+  background: #1e3a5f !important;
   color: #e2e8f0 !important;
+  border-radius: 16px 16px 4px 16px !important;
+  -webkit-text-fill-color: #e2e8f0 !important;
+}
+/* Bot / assistant bubble */
+.message.bot,
+.message.bot *,
+.message.assistant,
+.message.assistant *,
+[data-testid="bot"],
+[data-testid="bot"] * {
+  background: #1a2332 !important;
+  color: #e2e8f0 !important;
+  border-radius: 16px 16px 16px 4px !important;
+  -webkit-text-fill-color: #e2e8f0 !important;
+}
+/* Gradio newer bubble wrappers */
+.bubble-wrap, .message-wrap, .chat-message {
+  color: #e2e8f0 !important;
+  -webkit-text-fill-color: #e2e8f0 !important;
+}
+
+/* ── Hide ZeroGPU / queue toast popups ──────────────────────── */
+/* These show "Waiting for GPU" — normal HF behavior, but noisy on mobile */
+.toast-wrap, .toast-body, .toast-title,
+.gradio-container .toast,
+div[class*="toast"], div[id*="toast"] {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 /* ── Tabs ───────────────────────────────────────────────────── */
@@ -402,6 +434,7 @@ PWA_HEAD = """
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="VAHelper">
 <meta name="theme-color" content="#0f172a">
+<link rel="icon" type="image/png" href="https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png">
 <link rel="apple-touch-icon" href="https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png">
 <script>
   (function() {
