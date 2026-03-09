@@ -3,9 +3,19 @@ import os
 import pickle
 import gradio as gr
 import numpy as np
+import requests
 
-# ── Model download ────────────────────────────────────────────────────────────
-# GGUF hosted on HF model repo; downloaded once to /tmp on first run.
+# ── Inference tier config ─────────────────────────────────────────────────────
+# Tier 1: Local RTX 3060 via Cloudflare Tunnel (always warm, free)
+#   Set VAHELPER_GPU_URL in HF Space secrets, e.g. https://vahelper-gpu.yourdomain.com
+# Tier 2: RunPod Serverless (GPU fallback)
+#   Set RUNPOD_ENDPOINT_ID and RUNPOD_API_KEY in HF Space secrets
+# Tier 3: CPU inference on the Space itself (always available, slowest)
+_GPU_URL         = os.environ.get("VAHELPER_GPU_URL", "").rstrip("/")
+_RUNPOD_ENDPOINT = os.environ.get("RUNPOD_ENDPOINT_ID", "")
+_RUNPOD_KEY      = os.environ.get("RUNPOD_API_KEY", "")
+
+# ── Model download (CPU fallback only) ───────────────────────────────────────
 _MODEL_REPO = "wiljasonhurley/vahelper-models"
 _MODEL_FILE = "va-qwen25-3b-q4_k_m.gguf"
 _MODEL_CACHE = os.path.join("/tmp", _MODEL_FILE)
@@ -14,7 +24,6 @@ _MODEL_CACHE = os.path.join("/tmp", _MODEL_FILE)
 def _ensure_model() -> str:
     """Return local path to GGUF, downloading from HF Hub if needed."""
     if os.path.exists(_MODEL_CACHE):
-        print(f"[VAHelper] Model already cached at {_MODEL_CACHE}", flush=True)
         return _MODEL_CACHE
     print(f"[VAHelper] Downloading {_MODEL_FILE} from {_MODEL_REPO} ...", flush=True)
     from huggingface_hub import hf_hub_download
@@ -130,9 +139,69 @@ def _build_prompt(system: str, history: list, user_msg: str) -> str:
     return "\n".join(parts)
 
 
-def respond(message: str, history: list) -> str:
-    """Generate a response using the local GGUF model."""
+def _infer_local_gpu(prompt: str, max_tokens: int = 512) -> str | None:
+    """Tier 1: call local RTX 3060 via Cloudflare Tunnel (OpenAI-compatible)."""
+    if not _GPU_URL:
+        return None
+    try:
+        resp = requests.post(
+            f"{_GPU_URL}/v1/completions",
+            json={
+                "prompt": prompt,
+                "max_tokens": max_tokens,
+                "temperature": 0.7,
+                "repeat_penalty": 1.05,
+                "stop": ["<|im_end|>", "<|im_start|>"],
+                "echo": False,
+            },
+            timeout=60,
+        )
+        resp.raise_for_status()
+        return resp.json()["choices"][0]["text"].strip()
+    except Exception as e:
+        print(f"[VAHelper] Local GPU unavailable ({e}), trying RunPod ...", flush=True)
+        return None
+
+
+def _infer_runpod(prompt: str, max_tokens: int = 512) -> str | None:
+    """Tier 2: RunPod serverless endpoint."""
+    if not _RUNPOD_ENDPOINT or not _RUNPOD_KEY:
+        return None
+    try:
+        resp = requests.post(
+            f"https://api.runpod.io/v2/{_RUNPOD_ENDPOINT}/runsync",
+            headers={"Authorization": f"Bearer {_RUNPOD_KEY}"},
+            json={"input": {"prompt": prompt, "max_tokens": max_tokens}},
+            timeout=120,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        # runsync wraps output; handle both direct and nested formats
+        output = data.get("output") or data
+        if isinstance(output, dict):
+            return output.get("text", "").strip() or None
+        return str(output).strip() or None
+    except Exception as e:
+        print(f"[VAHelper] RunPod unavailable ({e}), falling back to CPU ...", flush=True)
+        return None
+
+
+def _infer_cpu(prompt: str, max_tokens: int = 512) -> str:
+    """Tier 3: CPU inference on the Space itself."""
     _load()
+    result = _llm(
+        prompt,
+        max_tokens=max_tokens,
+        temperature=0.7,
+        repeat_penalty=1.05,
+        stop=["<|im_end|>", "<|im_start|>"],
+        echo=False,
+    )
+    return result["choices"][0]["text"].strip()
+
+
+def respond(message: str, history: list) -> str:
+    """3-tier inference: local GPU → RunPod → CPU."""
     context = _retrieve(message, k=3)
     if context:
         system = (
@@ -145,15 +214,9 @@ def respond(message: str, history: list) -> str:
         system = SYSTEM_PROMPT
 
     prompt = _build_prompt(system, history, message)
-    result = _llm(
-        prompt,
-        max_tokens=512,
-        temperature=0.7,
-        repeat_penalty=1.05,
-        stop=["<|im_end|>", "<|im_start|>"],
-        echo=False,
-    )
-    return result["choices"][0]["text"].strip()
+
+    result = _infer_local_gpu(prompt) or _infer_runpod(prompt) or _infer_cpu(prompt)
+    return result
 
 
 def calculate_combined_rating(ratings_str: str) -> str:
