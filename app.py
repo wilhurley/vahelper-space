@@ -186,18 +186,22 @@ def _infer_runpod(prompt: str, max_tokens: int = 512) -> str | None:
         return None
 
 
-def _infer_cpu(prompt: str, max_tokens: int = 512) -> str:
+def _infer_cpu(prompt: str, max_tokens: int = 512) -> str | None:
     """Tier 3: CPU inference on the Space itself."""
-    _load()
-    result = _llm(
-        prompt,
-        max_tokens=max_tokens,
-        temperature=0.7,
-        repeat_penalty=1.05,
-        stop=["<|im_end|>", "<|im_start|>"],
-        echo=False,
-    )
-    return result["choices"][0]["text"].strip()
+    try:
+        _load()
+        result = _llm(
+            prompt,
+            max_tokens=max_tokens,
+            temperature=0.7,
+            repeat_penalty=1.05,
+            stop=["<|im_end|>", "<|im_start|>"],
+            echo=False,
+        )
+        return result["choices"][0]["text"].strip()
+    except Exception as e:
+        print(f"[VAHelper] CPU inference failed: {e}", flush=True)
+        return None
 
 
 def respond(message: str, history: list) -> str:
@@ -216,7 +220,12 @@ def respond(message: str, history: list) -> str:
     prompt = _build_prompt(system, history, message)
 
     result = _infer_local_gpu(prompt) or _infer_runpod(prompt) or _infer_cpu(prompt)
-    return result
+    if result:
+        return result
+    return (
+        "I'm sorry, all inference backends are currently unavailable. "
+        "Please try again in a moment. (Local GPU, RunPod, and CPU fallback all failed.)"
+    )
 
 
 def calculate_combined_rating(ratings_str: str) -> str:
