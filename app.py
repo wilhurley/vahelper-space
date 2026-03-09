@@ -1,11 +1,31 @@
 import math
 import os
 import pickle
-import spaces
 import gradio as gr
 import numpy as np
 
-MODEL_REPO = "wiljasonhurley/qwen2.5-3b-finetuned"
+# ── Model download ────────────────────────────────────────────────────────────
+# GGUF hosted on HF model repo; downloaded once to /tmp on first run.
+_MODEL_REPO = "wiljasonhurley/vahelper-models"
+_MODEL_FILE = "va-qwen25-3b-q4_k_m.gguf"
+_MODEL_CACHE = os.path.join("/tmp", _MODEL_FILE)
+
+
+def _ensure_model() -> str:
+    """Return local path to GGUF, downloading from HF Hub if needed."""
+    if os.path.exists(_MODEL_CACHE):
+        print(f"[VAHelper] Model already cached at {_MODEL_CACHE}", flush=True)
+        return _MODEL_CACHE
+    print(f"[VAHelper] Downloading {_MODEL_FILE} from {_MODEL_REPO} ...", flush=True)
+    from huggingface_hub import hf_hub_download
+    path = hf_hub_download(
+        repo_id=_MODEL_REPO,
+        filename=_MODEL_FILE,
+        local_dir="/tmp",
+        local_dir_use_symlinks=False,
+    )
+    print(f"[VAHelper] Model downloaded to {path}", flush=True)
+    return path
 
 SYSTEM_PROMPT = (
     "You are a knowledgeable VA claims assistant. Help veterans understand "
@@ -23,8 +43,7 @@ EZEPOCH_LOGO = (
     "/resolve/main/ezepoch-logo.png"
 )
 
-_tokenizer = None
-_model = None
+_llm = None
 
 # ── RAG globals ──────────────────────────────────────────────────────────────
 _rag_index = None
@@ -82,29 +101,38 @@ _load_rag()
 
 
 def _load():
-    global _tokenizer, _model
-    if _model is not None:
+    global _llm
+    if _llm is not None:
         return
-    import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-    print("[VAHelper] Loading tokenizer ...", flush=True)
-    _tokenizer = AutoTokenizer.from_pretrained(MODEL_REPO, trust_remote_code=True)
-    print("[VAHelper] Loading model (CPU float32) ...", flush=True)
-    _model = AutoModelForCausalLM.from_pretrained(
-        MODEL_REPO,
-        torch_dtype=torch.float32,
-        low_cpu_mem_usage=True,
-        trust_remote_code=True,
+    from llama_cpp import Llama
+    model_path = _ensure_model()
+    print(f"[VAHelper] Loading GGUF model from {model_path} ...", flush=True)
+    _llm = Llama(
+        model_path=model_path,
+        n_ctx=8192,
+        n_threads=4,
+        n_batch=512,
+        n_gpu_layers=0,   # CPU inference — no GPU dependency on the Space
+        verbose=False,
     )
-    _model.eval()
     print("[VAHelper] Model ready.", flush=True)
 
 
-def _run_inference(message: str, history: list) -> str:
-    """Core inference logic - device-agnostic."""
-    import torch
+def _build_prompt(system: str, history: list, user_msg: str) -> str:
+    """Qwen ChatML format."""
+    parts = [f"<|im_start|>system\n{system}<|im_end|>"]
+    for turn in history:
+        role = turn.get("role", "user")
+        content = turn.get("content", "")
+        parts.append(f"<|im_start|>{role}\n{content}<|im_end|>")
+    parts.append(f"<|im_start|>user\n{user_msg}<|im_end|>")
+    parts.append("<|im_start|>assistant\n")
+    return "\n".join(parts)
+
+
+def respond(message: str, history: list) -> str:
+    """Generate a response using the local GGUF model."""
     _load()
-    # Inject retrieved VA regulatory context into system prompt
     context = _retrieve(message, k=3)
     if context:
         system = (
@@ -115,39 +143,17 @@ def _run_inference(message: str, history: list) -> str:
         )
     else:
         system = SYSTEM_PROMPT
-    msgs = [{"role": "system", "content": system}]
-    msgs.extend(history)
-    msgs.append({"role": "user", "content": message})
-    text = _tokenizer.apply_chat_template(
-        msgs, tokenize=False, add_generation_prompt=True
+
+    prompt = _build_prompt(system, history, message)
+    result = _llm(
+        prompt,
+        max_tokens=512,
+        temperature=0.7,
+        repeat_penalty=1.05,
+        stop=["<|im_end|>", "<|im_start|>"],
+        echo=False,
     )
-    inputs = _tokenizer([text], return_tensors="pt")
-    with torch.no_grad():
-        output_ids = _model.generate(
-            **inputs,
-            max_new_tokens=400,
-            temperature=0.7,
-            do_sample=True,
-            repetition_penalty=1.05,
-            pad_token_id=_tokenizer.eos_token_id,
-        )
-    new_tokens = output_ids[0][inputs["input_ids"].shape[1]:]
-    return _tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
-
-
-@spaces.GPU
-def _respond_gpu(message: str, history: list) -> str:
-    """ZeroGPU: allocates H200 GPU burst for this call."""
-    return _run_inference(message, history)
-
-
-def respond(message: str, history: list) -> str:
-    """Try ZeroGPU first; fall back to CPU if unavailable."""
-    try:
-        return _respond_gpu(message, history)
-    except Exception as e:
-        print(f"[VAHelper] ZeroGPU unavailable ({e}), falling back to CPU ...", flush=True)
-        return _run_inference(message, history)
+    return result["choices"][0]["text"].strip()
 
 
 def calculate_combined_rating(ratings_str: str) -> str:
