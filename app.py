@@ -16,7 +16,7 @@ SYSTEM_PROMPT = (
 
 VAHELPER_LOGO = (
     "https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant"
-    "/resolve/main/vahelper-logo.png"
+    "/resolve/main/vahelperlogo.png"
 )
 EZEPOCH_LOGO = (
     "https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant"
@@ -399,17 +399,19 @@ SPEECH_JS = """
 with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS) as demo:
 
     gr.HTML(
-        f'''<div style="text-align:center;padding:20px 0 8px;">
+        f'''<div style="display:flex;align-items:center;justify-content:center;gap:12px;padding:14px 16px 8px;">
       <img src="{VAHELPER_LOGO}" alt="VAHelper"
-           style="height:80px;object-fit:contain;"
+           style="height:52px;width:auto;object-fit:contain;flex-shrink:0;"
            onerror="this.style.display='none'">
-      <h1 style="color:#e2e8f0;font-size:1.4rem;margin:8px 0 3px;font-weight:700;">
-        VA Claims Assistant
-      </h1>
-      <p style="color:#64748b;font-size:.83rem;margin:0;">
-        38 CFR &middot; Disability ratings &middot; C&amp;P exams
-        &middot; Nexus letters &middot; Appeals
-      </p>
+      <div style="text-align:left;">
+        <h1 style="color:#e2e8f0;font-size:1.4rem;margin:0 0 3px;font-weight:700;">
+          VA Claims Assistant
+        </h1>
+        <p style="color:#64748b;font-size:.83rem;margin:0;">
+          38 CFR &middot; Disability ratings &middot; C&amp;P exams
+          &middot; Nexus letters &middot; Appeals
+        </p>
+      </div>
     </div>'''
     )
 
