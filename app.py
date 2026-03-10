@@ -46,7 +46,7 @@ def _load_zg_model():
 _LOCAL_OLLAMA_URL  = os.environ.get("LOCAL_OLLAMA_URL", "").rstrip("/")
 _LOCAL_OLLAMA_MODEL = os.environ.get("LOCAL_OLLAMA_MODEL", "va-qwen25-3b")
 _HF_ENDPOINT_URL   = os.environ.get("HF_ENDPOINT_URL", "").rstrip("/")
-_HF_TOKEN          = os.environ.get("HF_TOKEN", "")
+_HF_TOKEN          = os.environ.get("VA_HF_TOKEN", "")
 _RUNPOD_ENDPOINT   = os.environ.get("RUNPOD_ENDPOINT_ID", "")
 _RUNPOD_KEY        = os.environ.get("RUNPOD_API_KEY", "")
 
