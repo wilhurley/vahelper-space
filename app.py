@@ -198,12 +198,18 @@ def respond(message: str, history: list) -> str:
 
     prompt = _build_prompt(system, history, message)
 
-    result = _infer_zero_gpu(prompt) or _infer_runpod(prompt)
+    try:
+        zg_result = _infer_zero_gpu(prompt)
+    except Exception as e:
+        print(f"[VAHelper] ZeroGPU decorator/quota error ({e}), falling back to RunPod ...", flush=True)
+        zg_result = None
+
+    result = zg_result or _infer_runpod(prompt)
     if result:
         return result
     return (
         "I'm sorry, all inference backends are currently unavailable. "
-        "Please try again in a moment. (Local GPU, RunPod, and CPU fallback all failed.)"
+        "Please try again in a moment. (ZeroGPU and RunPod both failed.)"
     )
 
 
