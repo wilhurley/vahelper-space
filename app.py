@@ -39,8 +39,11 @@ def _load_zg_model():
     _zg_model.eval()
 
 # ── Inference tier config ─────────────────────────────────────────────────────
+# Tier 0: Local RTX 5080 via Cloudflare Tunnel → Ollama (fastest, ~400ms)
 # Tier 1: ZeroGPU (HF A10G, free per-request via @spaces.GPU)
 # Tier 2: RunPod Serverless fallback
+_LOCAL_OLLAMA_URL = os.environ.get("LOCAL_OLLAMA_URL", "").rstrip("/")
+_LOCAL_OLLAMA_MODEL = os.environ.get("LOCAL_OLLAMA_MODEL", "va-qwen25-3b")
 _RUNPOD_ENDPOINT = os.environ.get("RUNPOD_ENDPOINT_ID", "")
 _RUNPOD_KEY      = os.environ.get("RUNPOD_API_KEY", "")
 
@@ -115,6 +118,38 @@ def _retrieve(query: str, k: int = 3) -> str:
 
 # Pre-load RAG at module startup (fast — no GPU needed)
 _load_rag()
+
+
+def _infer_local_ollama(system: str, history: list, user_msg: str, max_tokens: int = 512) -> str | None:
+    """Tier 0: Local RTX 5080 via Cloudflare Tunnel → Ollama (fastest tier)."""
+    if not _LOCAL_OLLAMA_URL:
+        return None
+    try:
+        # Build messages array for /api/chat
+        messages = [{"role": "system", "content": system}]
+        for turn in history:
+            role = turn.get("role", "user")
+            content = turn.get("content", "")
+            messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": user_msg})
+
+        resp = requests.post(
+            f"{_LOCAL_OLLAMA_URL}/api/chat",
+            json={
+                "model": _LOCAL_OLLAMA_MODEL,
+                "messages": messages,
+                "stream": False,
+                "options": {"num_predict": max_tokens, "temperature": 0.4},
+            },
+            timeout=60,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        text = data.get("message", {}).get("content", "").strip()
+        return text or None
+    except Exception as e:
+        print(f"[VAHelper] Local Ollama unavailable ({e}), falling to ZeroGPU ...", flush=True)
+        return None
 
 
 @spaces.GPU(duration=60)
@@ -198,6 +233,12 @@ def respond(message: str, history: list) -> str:
 
     prompt = _build_prompt(system, history, message)
 
+    # Tier 0: Local RTX 5080 via Cloudflare Tunnel
+    result = _infer_local_ollama(system, history, message)
+    if result:
+        return result
+
+    # Tier 1: ZeroGPU
     try:
         zg_result = _infer_zero_gpu(prompt)
     except Exception as e:
