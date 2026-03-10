@@ -538,15 +538,23 @@ div[class*="toast"], div[id*="toast"] {
 
 /* ── Tabs ───────────────────────────────────────────────────── */
 .tab-nav button {
-  background: transparent !important;
-  color: #94a3b8 !important;
-  border-bottom: 2px solid transparent !important;
-  border-radius: 0 !important;
+  background: rgba(255,255,255,0.07) !important;
+  color: #e2e8f0 !important;
+  border-bottom: 2px solid rgba(255,255,255,0.15) !important;
+  border-radius: 6px 6px 0 0 !important;
   font-weight: 600 !important;
+  opacity: 0.75 !important;
+}
+.tab-nav button:hover {
+  background: rgba(255,255,255,0.13) !important;
+  color: #f8fafc !important;
+  opacity: 1 !important;
 }
 .tab-nav button.selected {
-  color: #60a5fa !important;
-  border-bottom-color: #2563eb !important;
+  background: rgba(234,88,12,0.15) !important;
+  color: #fb923c !important;
+  border-bottom-color: #ea580c !important;
+  opacity: 1 !important;
 }
 
 /* ── Mobile app feel ────────────────────────────────────────── */
