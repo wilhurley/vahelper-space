@@ -5,36 +5,44 @@ import gradio as gr
 import numpy as np
 import requests
 
+# ── ZeroGPU / torch — safe import (no-op on cpu-basic) ───────────────────────
+try:
+    import spaces
+    import torch
+    _HAS_SPACES = True
+except ImportError:
+    _HAS_SPACES = False
+    # Stub so @spaces.GPU(...) is a no-op when running on cpu-basic
+    class spaces:  # noqa: N801
+        @staticmethod
+        def GPU(duration=60):
+            def decorator(fn):
+                return fn
+            return decorator
+
+# ── ZeroGPU model globals ─────────────────────────────────────────────────────
+_ZG_MODEL_ID = "Qwen/Qwen2.5-3B-Instruct"
+_zg_tokenizer = None
+_zg_model = None
+
+
+def _load_zg_model():
+    """Load Qwen2.5-3B-Instruct into GPU (called inside @spaces.GPU context)."""
+    global _zg_tokenizer, _zg_model
+    if _zg_model is not None:
+        return
+    from transformers import AutoTokenizer, AutoModelForCausalLM
+    _zg_tokenizer = AutoTokenizer.from_pretrained(_ZG_MODEL_ID)
+    _zg_model = AutoModelForCausalLM.from_pretrained(
+        _ZG_MODEL_ID, torch_dtype=torch.float16, device_map="auto"
+    )
+    _zg_model.eval()
+
 # ── Inference tier config ─────────────────────────────────────────────────────
-# Tier 1: Local RTX 3060 via Cloudflare Tunnel (always warm, free)
-#   Set VAHELPER_GPU_URL in HF Space secrets, e.g. https://vahelper-gpu.yourdomain.com
-# Tier 2: RunPod Serverless (GPU fallback)
-#   Set RUNPOD_ENDPOINT_ID and RUNPOD_API_KEY in HF Space secrets
-# Tier 3: CPU inference on the Space itself (always available, slowest)
-_GPU_URL         = os.environ.get("VAHELPER_GPU_URL", "").rstrip("/")
+# Tier 1: ZeroGPU (HF A10G, free per-request via @spaces.GPU)
+# Tier 2: RunPod Serverless fallback
 _RUNPOD_ENDPOINT = os.environ.get("RUNPOD_ENDPOINT_ID", "")
 _RUNPOD_KEY      = os.environ.get("RUNPOD_API_KEY", "")
-
-# ── Model download (CPU fallback only) ───────────────────────────────────────
-_MODEL_REPO = "wiljasonhurley/vahelper-models"
-_MODEL_FILE = "va-qwen25-3b-q4_k_m.gguf"
-_MODEL_CACHE = os.path.join("/tmp", _MODEL_FILE)
-
-
-def _ensure_model() -> str:
-    """Return local path to GGUF, downloading from HF Hub if needed."""
-    if os.path.exists(_MODEL_CACHE):
-        return _MODEL_CACHE
-    print(f"[VAHelper] Downloading {_MODEL_FILE} from {_MODEL_REPO} ...", flush=True)
-    from huggingface_hub import hf_hub_download
-    path = hf_hub_download(
-        repo_id=_MODEL_REPO,
-        filename=_MODEL_FILE,
-        local_dir="/tmp",
-        local_dir_use_symlinks=False,
-    )
-    print(f"[VAHelper] Model downloaded to {path}", flush=True)
-    return path
 
 SYSTEM_PROMPT = (
     "You are a knowledgeable VA claims assistant. Help veterans understand "
