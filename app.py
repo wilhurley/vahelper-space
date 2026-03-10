@@ -41,11 +41,14 @@ def _load_zg_model():
 # ── Inference tier config ─────────────────────────────────────────────────────
 # Tier 0: Local RTX 5080 via Cloudflare Tunnel → Ollama (fastest, ~400ms)
 # Tier 1: ZeroGPU (HF A10G, free per-request via @spaces.GPU)
+# Tier 1.5: HF Inference Endpoint — VA fine-tuned Qwen2.5-3B, scale-to-zero
 # Tier 2: RunPod Serverless fallback
-_LOCAL_OLLAMA_URL = os.environ.get("LOCAL_OLLAMA_URL", "").rstrip("/")
+_LOCAL_OLLAMA_URL  = os.environ.get("LOCAL_OLLAMA_URL", "").rstrip("/")
 _LOCAL_OLLAMA_MODEL = os.environ.get("LOCAL_OLLAMA_MODEL", "va-qwen25-3b")
-_RUNPOD_ENDPOINT = os.environ.get("RUNPOD_ENDPOINT_ID", "")
-_RUNPOD_KEY      = os.environ.get("RUNPOD_API_KEY", "")
+_HF_ENDPOINT_URL   = os.environ.get("HF_ENDPOINT_URL", "").rstrip("/")
+_HF_TOKEN          = os.environ.get("HF_TOKEN", "")
+_RUNPOD_ENDPOINT   = os.environ.get("RUNPOD_ENDPOINT_ID", "")
+_RUNPOD_KEY        = os.environ.get("RUNPOD_API_KEY", "")
 
 SYSTEM_PROMPT = (
     "You are a knowledgeable VA claims assistant. Help veterans understand "
@@ -190,6 +193,32 @@ def _build_prompt(system: str, history: list, user_msg: str) -> str:
     return "\n".join(parts)
 
 
+def _infer_hf_endpoint(prompt: str, max_tokens: int = 512) -> str | None:
+    """Tier 1.5: HF Inference Endpoint — VA fine-tuned Qwen2.5-3B (scale-to-zero)."""
+    if not _HF_ENDPOINT_URL:
+        return None
+    try:
+        resp = requests.post(
+            _HF_ENDPOINT_URL,
+            headers={"Authorization": f"Bearer {_HF_TOKEN}", "Content-Type": "application/json"},
+            json={"inputs": prompt, "parameters": {"max_new_tokens": max_tokens, "temperature": 0.4}},
+            timeout=120,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        if isinstance(data, list):
+            text = data[0].get("generated_text", "")
+        else:
+            text = data.get("generated_text", "")
+        # Strip the echoed prompt if the endpoint returns input+output
+        if text.startswith(prompt):
+            text = text[len(prompt):]
+        return text.strip() or None
+    except Exception as e:
+        print(f"[VAHelper] HF Endpoint unavailable ({e}), falling back to RunPod ...", flush=True)
+        return None
+
+
 def _infer_runpod(prompt: str, max_tokens: int = 512) -> str | None:
     """Tier 2: RunPod serverless endpoint (fallback when ZeroGPU queue is full)."""
     if not _RUNPOD_ENDPOINT or not _RUNPOD_KEY:
@@ -242,15 +271,24 @@ def respond(message: str, history: list) -> str:
     try:
         zg_result = _infer_zero_gpu(prompt)
     except Exception as e:
-        print(f"[VAHelper] ZeroGPU decorator/quota error ({e}), falling back to RunPod ...", flush=True)
+        print(f"[VAHelper] ZeroGPU decorator/quota error ({e}), falling back to HF Endpoint ...", flush=True)
         zg_result = None
 
-    result = zg_result or _infer_runpod(prompt)
+    if zg_result:
+        return zg_result
+
+    # Tier 1.5: HF Inference Endpoint (VA fine-tuned model, scale-to-zero)
+    result = _infer_hf_endpoint(prompt)
+    if result:
+        return result
+
+    # Tier 2: RunPod
+    result = _infer_runpod(prompt)
     if result:
         return result
     return (
         "I'm sorry, all inference backends are currently unavailable. "
-        "Please try again in a moment. (ZeroGPU and RunPod both failed.)"
+        "Please try again in a moment. (ZeroGPU, HF Endpoint, and RunPod all failed.)"
     )
 
 
