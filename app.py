@@ -557,6 +557,14 @@ div[class*="toast"], div[id*="toast"] {
   opacity: 1 !important;
 }
 
+/* ── Hide HuggingFace Space header/banner ───────────────────── */
+#main-header, .main-header, [data-testid="space-header"],
+.hf-space-header, .hf-header, .space-info-bar,
+div[class*="SpaceHeader"], div[class*="space-header"],
+nav[class*="header"], .svelte-1pijsyv {
+  display: none !important;
+}
+
 /* ── Mobile app feel ────────────────────────────────────────── */
 @media (max-width: 640px) {
   .gradio-container { padding: 0 !important; }
@@ -759,15 +767,86 @@ SPEECH_JS = """
     return null;
   }
 
+  // ── iOS "Add to Home Screen" install prompt ─────────────────
+  function buildInstallBanner() {
+    const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isAndroid = /android/i.test(navigator.userAgent);
+    const isStandalone = window.navigator.standalone === true
+      || window.matchMedia('(display-mode: standalone)').matches;
+    if (isStandalone) return;                    // already installed
+    if (localStorage.getItem('va-install-dismissed')) return;
+    if (!isIOS && !isAndroid) return;            // desktop — skip
+
+    const banner = document.createElement('div');
+    banner.id = 'va-install-banner';
+    banner.style.cssText = [
+      'position:fixed',
+      'bottom:0',
+      'left:0',
+      'right:0',
+      'z-index:10000',
+      'background:#1e293b',
+      'border-top:1px solid #334155',
+      'padding:12px 16px 12px 14px',
+      'display:flex',
+      'align-items:center',
+      'gap:12px',
+      'font-family:-apple-system,sans-serif',
+      'font-size:13px',
+      'color:#e2e8f0',
+      'box-shadow:0 -4px 20px rgba(0,0,0,.5)',
+    ].join(';');
+
+    const icon = document.createElement('img');
+    icon.src = 'https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png';
+    icon.style.cssText = 'width:40px;height:40px;border-radius:10px;flex-shrink:0;';
+
+    const text = document.createElement('div');
+    text.style.cssText = 'flex:1;line-height:1.4;';
+    if (isIOS) {
+      text.innerHTML = '<strong style="color:#fb923c;">Add VAHelper to your Home Screen</strong><br><span style="color:#94a3b8;font-size:12px;">Tap <strong>Share &#x2197;</strong> then <strong>"Add to Home Screen"</strong></span>';
+    } else {
+      text.innerHTML = '<strong style="color:#fb923c;">Install VAHelper</strong><br><span style="color:#94a3b8;font-size:12px;">Tap &#x22EE; menu then <strong>"Add to Home Screen"</strong></span>';
+    }
+
+    const closeBtn = document.createElement('button');
+    closeBtn.innerHTML = '&times;';
+    closeBtn.style.cssText = [
+      'background:none',
+      'border:none',
+      'color:#64748b',
+      'font-size:22px',
+      'cursor:pointer',
+      'padding:0 4px',
+      'line-height:1',
+      'flex-shrink:0',
+    ].join(';');
+    closeBtn.addEventListener('click', () => {
+      banner.remove();
+      localStorage.setItem('va-install-dismissed', '1');
+    });
+
+    banner.appendChild(icon);
+    banner.appendChild(text);
+    banner.appendChild(closeBtn);
+    document.body.appendChild(banner);
+  }
+
   // Build bar immediately + retry in case body isn't ready
-  if (document.body) buildBar(); else document.addEventListener('DOMContentLoaded', buildBar);
-  // Also rebuild if it disappears (Gradio re-renders)
+  if (document.body) {
+    buildBar();
+    buildInstallBanner();
+  } else {
+    document.addEventListener('DOMContentLoaded', () => { buildBar(); buildInstallBanner(); });
+  }
+  // Also rebuild speech bar if it disappears (Gradio re-renders)
   setInterval(() => { if (!document.getElementById('va-speech-bar')) buildBar(); }, 3000);
 }
 """
 
 
 PWA_HEAD = """
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
