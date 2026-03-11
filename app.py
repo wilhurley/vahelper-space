@@ -131,17 +131,9 @@ def _infer_local_ollama(system: str, history: list, user_msg: str, max_tokens: i
         # Build messages array for /api/chat
         messages = [{"role": "system", "content": system}]
         for turn in history:
-            if isinstance(turn, dict):
-                # Gradio 5 format: {"role": "...", "content": "..."}
-                role = turn.get("role", "user")
-                content = turn.get("content", "")
-                messages.append({"role": role, "content": content})
-            else:
-                # Gradio 4 format: [user_msg, bot_msg]
-                if turn[0]:
-                    messages.append({"role": "user", "content": turn[0]})
-                if turn[1]:
-                    messages.append({"role": "assistant", "content": turn[1]})
+            role = turn.get("role", "user")
+            content = turn.get("content", "")
+            messages.append({"role": role, "content": content})
         messages.append({"role": "user", "content": user_msg})
 
         resp = requests.post(
@@ -190,20 +182,12 @@ def _infer_zero_gpu(prompt: str, max_tokens: int = 512) -> str | None:
 
 
 def _build_prompt(system: str, history: list, user_msg: str) -> str:
-    """Qwen ChatML format. Handles both Gradio 4 [user, bot] tuples and Gradio 5 {role, content} dicts."""
+    """Qwen ChatML format."""
     parts = [f"<|im_start|>system\n{system}<|im_end|>"]
     for turn in history:
-        if isinstance(turn, dict):
-            # Gradio 5 format: {"role": "...", "content": "..."}
-            role = turn.get("role", "user")
-            content = turn.get("content", "")
-            parts.append(f"<|im_start|>{role}\n{content}<|im_end|>")
-        else:
-            # Gradio 4 format: [user_msg, bot_msg]
-            if turn[0]:
-                parts.append(f"<|im_start|>user\n{turn[0]}<|im_end|>")
-            if turn[1]:
-                parts.append(f"<|im_start|>assistant\n{turn[1]}<|im_end|>")
+        role = turn.get("role", "user")
+        content = turn.get("content", "")
+        parts.append(f"<|im_start|>{role}\n{content}<|im_end|>")
     parts.append(f"<|im_start|>user\n{user_msg}<|im_end|>")
     parts.append("<|im_start|>assistant\n")
     return "\n".join(parts)
@@ -953,6 +937,7 @@ with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA
     with gr.Tab("💬 Chat"):
         gr.ChatInterface(
             fn=respond,
+            type="messages",
             examples=[
                 "What is a combined VA disability rating?",
                 "How do secondary conditions work?",

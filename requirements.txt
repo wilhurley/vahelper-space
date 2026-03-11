@@ -2,7 +2,7 @@ spaces
 transformers>=4.40.0
 torch
 accelerate
-gradio>=4.29.0,<5.0.0
+gradio>=4.29.0
 huggingface_hub
 faiss-cpu
 sentence-transformers
