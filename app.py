@@ -210,9 +210,16 @@ def _infer_hf_endpoint(prompt: str, max_tokens: int = 512) -> str | None:
             text = data[0].get("generated_text", "")
         else:
             text = data.get("generated_text", "")
-        # Strip the echoed prompt if the endpoint returns input+output
-        if text.startswith(prompt):
+        # Strip the echoed prompt — split on the last assistant marker
+        # (startswith can fail on whitespace/encoding mismatches)
+        assistant_marker = "<|im_start|>assistant\n"
+        if assistant_marker in text:
+            text = text.split(assistant_marker)[-1]
+        elif text.startswith(prompt):
             text = text[len(prompt):]
+        # Strip any trailing ChatML markers
+        for stop in ["<|im_end|>", "<|im_start|>"]:
+            text = text.split(stop)[0]
         return text.strip() or None
     except Exception as e:
         print(f"[VAHelper] HF Endpoint unavailable ({e}), falling back to RunPod ...", flush=True)
@@ -235,8 +242,16 @@ def _infer_runpod(prompt: str, max_tokens: int = 512) -> str | None:
         # runsync wraps output; handle both direct and nested formats
         output = data.get("output") or data
         if isinstance(output, dict):
-            return output.get("text", "").strip() or None
-        return str(output).strip() or None
+            text = output.get("text", "").strip()
+        else:
+            text = str(output).strip()
+        # Strip echoed prompt if worker returns full text
+        assistant_marker = "<|im_start|>assistant\n"
+        if assistant_marker in text:
+            text = text.split(assistant_marker)[-1]
+        for stop in ["<|im_end|>", "<|im_start|>"]:
+            text = text.split(stop)[0]
+        return text.strip() or None
     except Exception as e:
         print(f"[VAHelper] RunPod unavailable ({e}), falling back to CPU ...", flush=True)
         return None
@@ -342,25 +357,27 @@ def calculate_combined_rating(ratings_str: str) -> str:
 </div>"""
 
 
-# ── 2025 VA Disability Compensation Rates (effective Dec 1, 2024) ───────────
-# Source: VA.gov — always verify the latest at va.gov/disability/compensation-rates/
+# ── 2026 VA Disability Compensation Rates (effective Dec 1, 2025) ───────────
+# Confirmed: 10%=$180.42, 20%=$356.66 (va.gov, accessed Dec 2025).
+# 30–100% computed via 2.797% COLA applied to 2025 table — verify at va.gov.
+# Source: va.gov/disability/compensation-rates/veteran-rates/
 _VA_BASE = {
-    10: 175.51,
-    20: 346.95,
-    30: 524.31,
-    40: 755.28,
-    50: 1075.16,
-    60: 1361.88,
-    70: 1716.28,
-    80: 1995.01,
-    90: 2241.91,
-    100: 3737.85,
+    10: 180.42,
+    20: 356.66,
+    30: 538.98,
+    40: 776.41,
+    50: 1105.23,
+    60: 1399.98,
+    70: 1764.30,
+    80: 2050.83,
+    90: 2304.61,
+    100: 3842.43,
 }
-# Add-ons per month for dependents (applicable at 30%+)
-_VA_SPOUSE       = {30:62,  40:80,  50:98,  60:117, 70:135, 80:153, 90:171, 100:307}
-_VA_CHILD_U18    = {30:33,  40:47,  50:56,  60:65,  70:74,  80:83,  90:92,  100:124}
-_VA_CHILD_SCHOOL = {30:109, 40:123, 50:137, 60:152, 70:166, 80:180, 90:195, 100:401}
-_VA_SPOUSE_AA    = 57  # flat monthly add-on if spouse receives Aid & Attendance
+# Add-ons per month for dependents (applicable at 30%+) — 2026 estimated via COLA
+_VA_SPOUSE       = {30:64,  40:82,  50:101, 60:120, 70:139, 80:157, 90:176, 100:316}
+_VA_CHILD_U18    = {30:34,  40:48,  50:58,  60:67,  70:76,  80:85,  90:95,  100:127}
+_VA_CHILD_SCHOOL = {30:112, 40:126, 50:141, 60:156, 70:171, 80:185, 90:200, 100:412}
+_VA_SPOUSE_AA    = 59  # flat monthly add-on if spouse receives Aid & Attendance
 
 
 def calculate_va_payment(
@@ -443,9 +460,10 @@ def calculate_va_payment(
       </tr>
     </table>
     <p style="font-size:11px;color:#475569;margin:8px 10px 10px;"
-       >Estimate based on 2025 VA rates. Rates are updated annually with COLA.
-        Verify your exact amount at <strong>va.gov/disability/compensation-rates/</strong>
-        or ask your VSO. Does not include SMC, TDIU, or other special benefits.
+       >Estimate based on 2026 VA rates (effective Dec 1, 2025). 10% &amp; 20% rates confirmed;
+        30–100% rates estimated via COLA — always verify at
+        <strong>va.gov/disability/compensation-rates/</strong>.
+        Does not include SMC, TDIU, or other special benefits.
     </p>
   </div>
 </div>"""
@@ -539,22 +557,21 @@ div[class*="toast"], div[id*="toast"] {
 /* ── Tabs ───────────────────────────────────────────────────── */
 .tab-nav button {
   background: rgba(255,255,255,0.07) !important;
-  color: #e2e8f0 !important;
+  color: #cbd5e1 !important;           /* bright enough on all devices */
   border-bottom: 2px solid rgba(255,255,255,0.15) !important;
   border-radius: 6px 6px 0 0 !important;
   font-weight: 600 !important;
-  opacity: 0.75 !important;
+  /* removed opacity:0.75 — it made labels near-invisible on mobile */
 }
 .tab-nav button:hover {
   background: rgba(255,255,255,0.13) !important;
   color: #f8fafc !important;
-  opacity: 1 !important;
 }
 .tab-nav button.selected {
-  background: rgba(234,88,12,0.15) !important;
+  background: rgba(234,88,12,0.20) !important;
   color: #fb923c !important;
   border-bottom-color: #ea580c !important;
-  opacity: 1 !important;
+  font-weight: 700 !important;
 }
 
 /* ── Hide HuggingFace Space header/banner ───────────────────── */
@@ -767,14 +784,26 @@ SPEECH_JS = """
     return null;
   }
 
-  // ── iOS "Add to Home Screen" install prompt ─────────────────
+  // ── Android Chrome: capture beforeinstallprompt ────────────
+  let _deferredInstallPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    _deferredInstallPrompt = e;
+    // Show banner immediately if not already dismissed
+    if (!localStorage.getItem('va-install-dismissed')) {
+      buildInstallBanner();
+    }
+  });
+
+  // ── "Add to Home Screen" install prompt ──────────────────────
   function buildInstallBanner() {
+    if (document.getElementById('va-install-banner')) return;
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
     const isAndroid = /android/i.test(navigator.userAgent);
     const isStandalone = window.navigator.standalone === true
       || window.matchMedia('(display-mode: standalone)').matches;
     if (isStandalone) return;                    // already installed
-    if (localStorage.getItem('va-install-dismissed')) return;
+    try { if (localStorage.getItem('va-install-dismissed')) return; } catch(e) {}
     if (!isIOS && !isAndroid) return;            // desktop — skip
 
     const banner = document.createElement('div');
@@ -786,7 +815,7 @@ SPEECH_JS = """
       'right:0',
       'z-index:10000',
       'background:#1e293b',
-      'border-top:1px solid #334155',
+      'border-top:2px solid #ea580c',
       'padding:12px 16px 12px 14px',
       'display:flex',
       'align-items:center',
@@ -794,7 +823,7 @@ SPEECH_JS = """
       'font-family:-apple-system,sans-serif',
       'font-size:13px',
       'color:#e2e8f0',
-      'box-shadow:0 -4px 20px rgba(0,0,0,.5)',
+      'box-shadow:0 -4px 24px rgba(0,0,0,.65)',
     ].join(';');
 
     const icon = document.createElement('img');
@@ -803,32 +832,60 @@ SPEECH_JS = """
 
     const text = document.createElement('div');
     text.style.cssText = 'flex:1;line-height:1.4;';
-    if (isIOS) {
-      text.innerHTML = '<strong style="color:#fb923c;">Add VAHelper to your Home Screen</strong><br><span style="color:#94a3b8;font-size:12px;">Tap <strong>Share &#x2197;</strong> then <strong>"Add to Home Screen"</strong></span>';
+
+    if (isAndroid && _deferredInstallPrompt) {
+      // Android Chrome — native install button
+      text.innerHTML = '<strong style="color:#fb923c;">Install VAHelper</strong><br><span style="color:#94a3b8;font-size:12px;">Add to your home screen for the best experience</span>';
+      const installBtn = document.createElement('button');
+      installBtn.textContent = 'Install';
+      installBtn.style.cssText = [
+        'background:#ea580c',
+        'color:#fff',
+        'border:none',
+        'border-radius:8px',
+        'padding:7px 14px',
+        'font-size:13px',
+        'font-weight:700',
+        'cursor:pointer',
+        'flex-shrink:0',
+      ].join(';');
+      installBtn.addEventListener('click', async () => {
+        banner.remove();
+        _deferredInstallPrompt.prompt();
+        const { outcome } = await _deferredInstallPrompt.userChoice;
+        if (outcome === 'accepted') try { localStorage.setItem('va-install-dismissed', '1'); } catch(e) {}
+        _deferredInstallPrompt = null;
+      });
+      banner.appendChild(icon);
+      banner.appendChild(text);
+      banner.appendChild(installBtn);
+    } else if (isIOS) {
+      text.innerHTML = '<strong style="color:#fb923c;">Add VAHelper to Home Screen</strong><br><span style="color:#94a3b8;font-size:12px;">Tap <strong>Share ↗</strong> then <strong>"Add to Home Screen"</strong></span>';
+      const closeBtn = document.createElement('button');
+      closeBtn.innerHTML = '&times;';
+      closeBtn.style.cssText = 'background:none;border:none;color:#64748b;font-size:24px;cursor:pointer;padding:0 4px;line-height:1;flex-shrink:0;';
+      closeBtn.addEventListener('click', () => {
+        banner.remove();
+        try { localStorage.setItem('va-install-dismissed', '1'); } catch(e) {}
+      });
+      banner.appendChild(icon);
+      banner.appendChild(text);
+      banner.appendChild(closeBtn);
     } else {
-      text.innerHTML = '<strong style="color:#fb923c;">Install VAHelper</strong><br><span style="color:#94a3b8;font-size:12px;">Tap &#x22EE; menu then <strong>"Add to Home Screen"</strong></span>';
+      // Android without beforeinstallprompt (rare)
+      text.innerHTML = '<strong style="color:#fb923c;">Install VAHelper</strong><br><span style="color:#94a3b8;font-size:12px;">Tap ⋮ menu then <strong>"Add to Home Screen"</strong></span>';
+      const closeBtn = document.createElement('button');
+      closeBtn.innerHTML = '&times;';
+      closeBtn.style.cssText = 'background:none;border:none;color:#64748b;font-size:24px;cursor:pointer;padding:0 4px;line-height:1;flex-shrink:0;';
+      closeBtn.addEventListener('click', () => {
+        banner.remove();
+        try { localStorage.setItem('va-install-dismissed', '1'); } catch(e) {}
+      });
+      banner.appendChild(icon);
+      banner.appendChild(text);
+      banner.appendChild(closeBtn);
     }
 
-    const closeBtn = document.createElement('button');
-    closeBtn.innerHTML = '&times;';
-    closeBtn.style.cssText = [
-      'background:none',
-      'border:none',
-      'color:#64748b',
-      'font-size:22px',
-      'cursor:pointer',
-      'padding:0 4px',
-      'line-height:1',
-      'flex-shrink:0',
-    ].join(';');
-    closeBtn.addEventListener('click', () => {
-      banner.remove();
-      localStorage.setItem('va-install-dismissed', '1');
-    });
-
-    banner.appendChild(icon);
-    banner.appendChild(text);
-    banner.appendChild(closeBtn);
     document.body.appendChild(banner);
   }
 
@@ -849,7 +906,7 @@ PWA_HEAD = """
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="VAHelper">
 <meta name="theme-color" content="#0f172a">
 <link rel="icon" type="image/png" href="https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png">
@@ -858,7 +915,7 @@ PWA_HEAD = """
 <link rel="manifest" href="/file=manifest.json">
 """
 
-with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA_HEAD) as demo:
+with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA_HEAD, favicon_path="vahelperlogo.png") as demo:
 
     gr.HTML(
         f'''<div style="display:flex;align-items:center;justify-content:center;gap:12px;padding:14px 16px 8px;">
@@ -910,7 +967,7 @@ with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA
         gr.HTML(
             "<p style='color:#94a3b8;font-size:13px;margin:0 0 14px;'>"
             "Estimate your monthly VA disability compensation based on your combined "
-            "rating and family situation. Based on <strong style='color:#e2e8f0;'>2025 VA rates</strong>."
+            "rating and family situation. Based on <strong style='color:#e2e8f0;'>2026 VA rates</strong> (effective Dec 1, 2025)."
             "</p>"
         )
         with gr.Row():
