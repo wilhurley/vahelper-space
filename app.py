@@ -601,6 +601,28 @@ header, .header, [class*="header"],
   .contain { max-width: 100% !important; padding: 0 8px !important; }
   .chatbot { border-radius: 0 !important; }
   footer { display: none !important; }
+
+  /* Prevent tab labels from truncating to "..." on mobile */
+  .tab-nav button,
+  .tabs button,
+  button[role="tab"],
+  [role="tablist"] button {
+    font-size: 11px !important;
+    padding: 6px 4px !important;
+    white-space: normal !important;
+    word-break: break-word !important;
+    line-height: 1.2 !important;
+    min-width: 0 !important;
+  }
+  /* Selected tab — solid dark bg so orange text is always readable */
+  .tab-nav button.selected,
+  .tabs button.selected,
+  button[role="tab"][aria-selected="true"],
+  [role="tablist"] button[aria-selected="true"] {
+    background: #7c2d12 !important;
+    color: #fed7aa !important;
+    border-bottom-color: #ea580c !important;
+  }
 }
 
 /* ── Speech buttons ─────────────────────────────────────────── */
