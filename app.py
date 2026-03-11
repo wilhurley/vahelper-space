@@ -557,15 +557,14 @@ div[class*="toast"], div[id*="toast"] {
 /* ── Tabs ───────────────────────────────────────────────────── */
 .tab-nav button {
   background: rgba(255,255,255,0.07) !important;
-  color: #cbd5e1 !important;           /* bright enough on all devices */
+  color: #ffffff !important;
   border-bottom: 2px solid rgba(255,255,255,0.15) !important;
   border-radius: 6px 6px 0 0 !important;
   font-weight: 600 !important;
-  /* removed opacity:0.75 — it made labels near-invisible on mobile */
 }
 .tab-nav button:hover {
   background: rgba(255,255,255,0.13) !important;
-  color: #f8fafc !important;
+  color: #ffffff !important;
 }
 .tab-nav button.selected {
   background: rgba(234,88,12,0.20) !important;
@@ -578,7 +577,12 @@ div[class*="toast"], div[id*="toast"] {
 #main-header, .main-header, [data-testid="space-header"],
 .hf-space-header, .hf-header, .space-info-bar,
 div[class*="SpaceHeader"], div[class*="space-header"],
-nav[class*="header"], .svelte-1pijsyv {
+nav[class*="header"], .svelte-1pijsyv,
+header, .header, [class*="header"],
+[class*="Banner"], [class*="banner"],
+[id*="header"], [id*="Banner"],
+.embed-container > header,
+.gradio-container > header {
   display: none !important;
 }
 
@@ -804,7 +808,7 @@ SPEECH_JS = """
       || window.matchMedia('(display-mode: standalone)').matches;
     if (isStandalone) return;                    // already installed
     try { if (localStorage.getItem('va-install-dismissed')) return; } catch(e) {}
-    if (!isIOS && !isAndroid) return;            // desktop — skip
+    // Show on iOS, Android, and desktop Chrome (beforeinstallprompt fires on desktop too)
 
     const banner = document.createElement('div');
     banner.id = 'va-install-banner';
@@ -833,8 +837,8 @@ SPEECH_JS = """
     const text = document.createElement('div');
     text.style.cssText = 'flex:1;line-height:1.4;';
 
-    if (isAndroid && _deferredInstallPrompt) {
-      // Android Chrome — native install button
+    if (_deferredInstallPrompt) {
+      // Android Chrome or desktop Chrome — native one-click install
       text.innerHTML = '<strong style="color:#fb923c;">Install VAHelper</strong><br><span style="color:#94a3b8;font-size:12px;">Add to your home screen for the best experience</span>';
       const installBtn = document.createElement('button');
       installBtn.textContent = 'Install';
@@ -871,8 +875,8 @@ SPEECH_JS = """
       banner.appendChild(icon);
       banner.appendChild(text);
       banner.appendChild(closeBtn);
-    } else {
-      // Android without beforeinstallprompt (rare)
+    } else if (isAndroid) {
+      // Android without beforeinstallprompt (Samsung Browser etc.)
       text.innerHTML = '<strong style="color:#fb923c;">Install VAHelper</strong><br><span style="color:#94a3b8;font-size:12px;">Tap ⋮ menu then <strong>"Add to Home Screen"</strong></span>';
       const closeBtn = document.createElement('button');
       closeBtn.innerHTML = '&times;';
@@ -884,6 +888,8 @@ SPEECH_JS = """
       banner.appendChild(icon);
       banner.appendChild(text);
       banner.appendChild(closeBtn);
+    } else {
+      return; // desktop without install prompt — nothing to show
     }
 
     document.body.appendChild(banner);
