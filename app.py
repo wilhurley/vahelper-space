@@ -915,7 +915,7 @@ PWA_HEAD = """
 <link rel="manifest" href="/file=manifest.json">
 """
 
-with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA_HEAD, favicon_path="vahelperlogo.png") as demo:
+with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA_HEAD) as demo:
 
     gr.HTML(
         f'''<div style="display:flex;align-items:center;justify-content:center;gap:12px;padding:14px 16px 8px;">
