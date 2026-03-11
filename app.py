@@ -706,7 +706,7 @@ SPEECH_JS = """
     ].join(';');
     bar.innerHTML = `
       <span>🎖️ Get the full <strong>VAHelper</strong> app</span>
-      <a href="https://go.vahelper.com" target="_blank" rel="noopener"
+      <a href="https://vahelper.com?noredir=1" target="_blank" rel="noopener"
          style="background:#fff;color:#ea580c;border-radius:20px;
                 padding:4px 12px;text-decoration:none;font-size:12px;
                 font-weight:700;white-space:nowrap;margin-left:8px">
