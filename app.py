@@ -671,6 +671,37 @@ SPEECH_JS = """
   const _bannerObs = new MutationObserver(hideHFBanner);
   _bannerObs.observe(document.documentElement, { childList: true, subtree: true });
 
+  // ── Mobile-only "Get the full VAHelper app" promo strip ───────
+  (function buildPromoBar() {
+    if (document.getElementById('va-promo-bar')) return;
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+                     || window.innerWidth < 768;
+    if (!isMobile) return;
+    const bar = document.createElement('div');
+    bar.id = 'va-promo-bar';
+    bar.style.cssText = [
+      'position:fixed', 'top:0', 'left:0', 'right:0', 'z-index:99999',
+      'background:linear-gradient(90deg,#7c2d12,#ea580c)',
+      'color:#fff', 'font-size:13px', 'font-weight:600',
+      'display:flex', 'align-items:center', 'justify-content:space-between',
+      'padding:8px 12px', 'box-shadow:0 2px 8px rgba(0,0,0,.4)',
+      'font-family:system-ui,sans-serif'
+    ].join(';');
+    bar.innerHTML = `
+      <span>🎖️ Get the full <strong>VAHelper</strong> app</span>
+      <a href="https://go.vahelper.com" target="_blank" rel="noopener"
+         style="background:#fff;color:#ea580c;border-radius:20px;
+                padding:4px 12px;text-decoration:none;font-size:12px;
+                font-weight:700;white-space:nowrap;margin-left:8px">
+        Open ↗
+      </a>
+    `;
+    document.body.insertBefore(bar, document.body.firstChild);
+    // push gradio container down so bar doesn't overlap content
+    const gc = document.querySelector('.gradio-container');
+    if (gc) gc.style.marginTop = (gc.style.marginTop || '0px').replace(/\d+/, n => +n + 40) || '40px';
+  })();
+
   // ── Floating speech bar (fixed position — always visible) ────
   function buildBar() {
     if (document.getElementById('va-speech-bar')) return;
