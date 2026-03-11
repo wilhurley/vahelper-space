@@ -555,18 +555,27 @@ div[class*="toast"], div[id*="toast"] {
 }
 
 /* ── Tabs ───────────────────────────────────────────────────── */
-.tab-nav button {
+.tab-nav button,
+.tabs button,
+button[role="tab"],
+[role="tablist"] button {
   background: rgba(255,255,255,0.07) !important;
   color: #ffffff !important;
   border-bottom: 2px solid rgba(255,255,255,0.15) !important;
   border-radius: 6px 6px 0 0 !important;
   font-weight: 600 !important;
 }
-.tab-nav button:hover {
+.tab-nav button:hover,
+.tabs button:hover,
+button[role="tab"]:hover,
+[role="tablist"] button:hover {
   background: rgba(255,255,255,0.13) !important;
   color: #ffffff !important;
 }
-.tab-nav button.selected {
+.tab-nav button.selected,
+.tabs button.selected,
+button[role="tab"][aria-selected="true"],
+[role="tablist"] button[aria-selected="true"] {
   background: rgba(234,88,12,0.20) !important;
   color: #fb923c !important;
   border-bottom-color: #ea580c !important;
