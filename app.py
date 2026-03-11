@@ -696,11 +696,12 @@ SPEECH_JS = """
     const bar = document.createElement('div');
     bar.id = 'va-promo-bar';
     bar.style.cssText = [
-      'position:fixed', 'top:0', 'left:0', 'right:0', 'z-index:99999',
+      'position:fixed', 'bottom:0', 'left:0', 'right:0', 'z-index:99999',
       'background:linear-gradient(90deg,#7c2d12,#ea580c)',
       'color:#fff', 'font-size:13px', 'font-weight:600',
       'display:flex', 'align-items:center', 'justify-content:space-between',
-      'padding:8px 12px', 'box-shadow:0 2px 8px rgba(0,0,0,.4)',
+      'padding:8px 12px', 'padding-bottom:calc(8px + env(safe-area-inset-bottom))',
+      'box-shadow:0 -2px 8px rgba(0,0,0,.4)',
       'font-family:system-ui,sans-serif'
     ].join(';');
     bar.innerHTML = `
@@ -712,10 +713,10 @@ SPEECH_JS = """
         Sign Up ↗
       </a>
     `;
-    document.body.insertBefore(bar, document.body.firstChild);
-    // push gradio container down so bar doesn't overlap content
+    document.body.appendChild(bar);
+    // push gradio container up so bar doesn't overlap content
     const gc = document.querySelector('.gradio-container');
-    if (gc) gc.style.marginTop = (gc.style.marginTop || '0px').replace(/\d+/, n => +n + 40) || '40px';
+    if (gc) gc.style.paddingBottom = 'calc(56px + env(safe-area-inset-bottom))';
   })();
 
   // ── Floating speech bar (fixed position — always visible) ────
