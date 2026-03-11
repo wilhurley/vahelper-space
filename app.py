@@ -646,6 +646,22 @@ header, .header, [class*="header"],
 SPEECH_JS = """
 () => {
 
+  // ── Fix favicon (Gradio overrides <link rel="icon"> in <head>) ──
+  function fixFavicon() {
+    document.querySelectorAll('link[rel~="icon"]').forEach(l => l.remove());
+    const lnk = document.createElement('link');
+    lnk.rel = 'icon';
+    lnk.type = 'image/png';
+    lnk.href = 'https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant/resolve/main/vahelperlogo.png';
+    document.head.appendChild(lnk);
+  }
+  fixFavicon();
+  const _faviconObs = new MutationObserver(() => {
+    const cur = document.querySelector('link[rel~="icon"]');
+    if (!cur || !cur.href.includes('vahelperlogo')) fixFavicon();
+  });
+  _faviconObs.observe(document.head, { childList: true, subtree: true });
+
   // ── Aggressively hide HF Space banner (mobile + desktop) ─────
   function hideHFBanner() {
     const killSelectors = [
