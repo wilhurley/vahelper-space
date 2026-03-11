@@ -624,6 +624,31 @@ header, .header, [class*="header"],
 SPEECH_JS = """
 () => {
 
+  // ── Aggressively hide HF Space banner (mobile + desktop) ─────
+  function hideHFBanner() {
+    const killSelectors = [
+      '[class*="SpaceHeader"]', '[class*="spaceHeader"]',
+      '[class*="SpaceName"]',  '[class*="spaceName"]',
+      '[class*="SpaceTitle"]', '[class*="spaceTitle"]',
+      '[class*="SpaceInfo"]',  '[class*="spaceInfo"]',
+      '[class*="UserAvatar"]', '[class*="RepoName"]',
+      '[data-testid="space-header"]', '[data-testid="repo-header"]',
+      '.space-info-bar', '.hf-space-header', '.hf-header',
+    ];
+    killSelectors.forEach(sel => {
+      document.querySelectorAll(sel).forEach(el => { el.style.display = 'none'; });
+    });
+    // Also hide any element whose text contains the space owner slug
+    document.querySelectorAll('header, nav, [class*="header"], [class*="Header"], [class*="banner"], [class*="Banner"]').forEach(el => {
+      if (el.innerText && el.innerText.toLowerCase().includes('wiljasonhurley')) {
+        el.style.display = 'none';
+      }
+    });
+  }
+  hideHFBanner();
+  const _bannerObs = new MutationObserver(hideHFBanner);
+  _bannerObs.observe(document.documentElement, { childList: true, subtree: true });
+
   // ── Floating speech bar (fixed position — always visible) ────
   function buildBar() {
     if (document.getElementById('va-speech-bar')) return;
