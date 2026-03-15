@@ -1,0 +1,172 @@
+"""Helper: writes the full app.py for VA Claims Assistant Space."""
+import os
+
+APP = '''\
+import math
+import os
+import gradio as gr
+from huggingface_hub import InferenceClient
+
+MODEL_REPO = "wiljasonhurley/qwen2.5-3b-finetuned"
+
+SYSTEM_PROMPT = (
+    "You are a knowledgeable VA claims assistant. Help veterans understand "
+    "VA disability ratings, combined ratings, 38 CFR regulations, C&P exam "
+    "preparation, nexus letters, buddy statements, and appeals (HLR, BVA, CAVC). "
+    "Be clear, supportive, and accurate. Do not provide specific legal advice."
+)
+
+VAHELPER_LOGO = (
+    "https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant"
+    "/resolve/main/vahelper-logo.png"
+)
+EZEPOCH_LOGO = (
+    "https://huggingface.co/spaces/wiljasonhurley/va-claims-assistant"
+    "/resolve/main/ezepoch-logo.png"
+)
+
+client = InferenceClient(
+    model=MODEL_REPO,
+    token=os.environ.get("HF_TOKEN"),
+)
+
+
+def respond(message: str, history: list) -> str:
+    """Uses HF Inference API - fast, no local model loading."""
+    msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
+    msgs.extend(history)
+    msgs.append({"role": "user", "content": message})
+    response = client.chat_completion(
+        messages=msgs,
+        max_tokens=400,
+        temperature=0.7,
+    )
+    return response.choices[0].message.content
+
+
+def calculate_combined_rating(ratings_str: str) -> str:
+    if not ratings_str.strip():
+        return "<p style=\'color:#ef4444;\'>Please enter at least one rating.</p>"
+    try:
+        parts = [r.strip().rstrip("%") for r in ratings_str.replace(";", ",").split(",")]
+        ratings = sorted([int(p) for p in parts if p], reverse=True)
+    except ValueError:
+        return "<p style=\'color:#ef4444;\'>Invalid input - use numbers like: 50, 30, 20</p>"
+    if not ratings:
+        return "<p style=\'color:#ef4444;\'>No valid ratings found.</p>"
+    if any(r < 0 or r > 100 for r in ratings):
+        return "<p style=\'color:#ef4444;\'>Each rating must be 0-100.</p>"
+    remaining = 100
+    rows = ""
+    for i, r in enumerate(ratings):
+        used = math.floor(remaining * r / 100)
+        rows += (
+            f"<tr><td style=\'padding:5px 10px;color:#64748b;\'>#{i+1}</td>"
+            f"<td style=\'padding:5px 10px;font-weight:600;\'>{r}%</td>"
+            f"<td style=\'padding:5px 10px;color:#64748b;\'>{remaining}% left</td>"
+            f"<td style=\'padding:5px 10px;\'>-{used}%</td></tr>"
+        )
+        remaining -= used
+    raw = 100 - remaining
+    rounded = min(round(raw / 10) * 10, 100)
+    color = "#16a34a" if rounded >= 70 else "#d97706" if rounded >= 30 else "#6b7280"
+    return f"""
+<div style="max-width:580px;margin:0 auto;font-family:system-ui,sans-serif;">
+  <div style="background:{color};color:#fff;padding:14px 20px;border-radius:10px 10px 0 0;text-align:center;">
+    <div style="font-size:13px;opacity:.9;">Combined VA Disability Rating</div>
+    <div style="font-size:52px;font-weight:800;line-height:1.1;">{rounded}%</div>
+    <div style="font-size:12px;opacity:.85;">Raw {raw:.1f}% rounded to nearest 10</div>
+  </div>
+  <div style="border:1px solid #e2e8f0;border-top:none;border-radius:0 0 10px 10px;padding:14px;">
+    <table style="width:100%;border-collapse:collapse;font-size:13px;">
+      <thead><tr style="background:#f1f5f9;">
+        <th style="padding:5px 10px;text-align:left;color:#94a3b8;">Step</th>
+        <th style="padding:5px 10px;text-align:left;color:#94a3b8;">Rating</th>
+        <th style="padding:5px 10px;text-align:left;color:#94a3b8;">Remaining</th>
+        <th style="padding:5px 10px;text-align:left;color:#94a3b8;">Used</th>
+      </tr></thead>
+      <tbody>{rows}</tbody>
+    </table>
+    <p style="font-size:11px;color:#94a3b8;margin:10px 0 0;">
+      Estimate only. Verify with your VSO or the VA official combined ratings table.
+    </p>
+  </div>
+</div>"""
+
+
+DARK_CSS = """
+body, .gradio-container { background:#0d1117 !important; color:#e2e8f0 !important; }
+.block, .panel { background:#161b22 !important; border-color:#30363d !important; }
+textarea, input { background:#1c2128 !important; color:#e2e8f0 !important;
+                  border-color:#30363d !important; }
+button.primary { background:#1d4ed8 !important; border-color:#1d4ed8 !important; }
+"""
+
+
+with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS) as demo:
+
+    gr.HTML(
+        f\'\'\'<div style="text-align:center;padding:20px 0 10px;">
+      <img src="{VAHELPER_LOGO}" alt="VAHelper" style="height:100px;object-fit:contain;">
+      <h1 style="color:#e2e8f0;font-size:1.5rem;margin:8px 0 4px;">VA Claims Assistant</h1>
+      <p style="color:#64748b;font-size:.88rem;margin:0;">
+        Disability ratings &middot; 38 CFR &middot; C&amp;P exams
+        &middot; Nexus letters &middot; Appeals
+      </p>
+    </div>\'\'\'
+    )
+
+    with gr.Tab("Chat with the AI"):
+        gr.ChatInterface(
+            fn=respond,
+            type="messages",
+            examples=[
+                "What is a combined VA disability rating?",
+                "How do secondary conditions work?",
+                "What should I expect at a C&P exam?",
+                "What is a nexus letter and do I need one?",
+                "How do I appeal a denied VA claim?",
+            ],
+        )
+
+    with gr.Tab("Combined Ratings Calculator"):
+        gr.Markdown(
+            "### VA Combined Ratings - Whole Person Method\\n"
+            "The VA applies each rating to your **remaining** whole person."
+        )
+        with gr.Row():
+            ratings_box = gr.Textbox(
+                label="Ratings (comma-separated)",
+                placeholder="50, 30, 20, 10",
+                scale=4,
+            )
+            calc_btn = gr.Button("Calculate", variant="primary", scale=1)
+        calc_out = gr.HTML(
+            "<p style=\'color:#94a3b8;font-size:13px;\'>Enter ratings above.</p>"
+        )
+        calc_btn.click(fn=calculate_combined_rating, inputs=ratings_box, outputs=calc_out)
+        ratings_box.submit(fn=calculate_combined_rating, inputs=ratings_box, outputs=calc_out)
+
+    gr.HTML(
+        f\'\'\'<div style="text-align:center;padding:16px;border-top:1px solid #2d3748;margin-top:12px;">
+      <a href="https://ezepoch.com" target="_blank"
+         style="display:inline-flex;align-items:center;gap:8px;text-decoration:none;justify-content:center;">
+        <img src="{EZEPOCH_LOGO}" alt="EzEpoch" style="height:32px;width:32px;object-fit:contain;">
+        <span style="color:#94a3b8;font-size:13px;">
+          Built by <strong style="color:#e07b2a;">EzEpoch</strong>
+          &nbsp;&middot;&nbsp; Fine-tune your own AI models
+        </span>
+      </a><br>
+      <small style="color:#4a5568;font-size:11px;">
+        General information only. Consult a VA-accredited attorney for legal advice.
+      </small>
+    </div>\'\'\'
+    )
+
+demo.launch()
+'''
+
+dest = os.path.join(os.path.dirname(__file__), "app.py")
+with open(dest, "w", encoding="utf-8") as f:
+    f.write(APP)
+print(f"Wrote {len(APP.splitlines())} lines to {dest}")
