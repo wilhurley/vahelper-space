@@ -307,6 +307,30 @@ def respond(message: str, history: list) -> str:
     )
 
 
+VA_RATES_DATE = "2026 VA rates, effective December 1, 2025"
+VA_RATES_SOURCE_URL = "https://www.va.gov/disability/compensation-rates/veteran-rates/"
+
+
+def _va_disclaimer_html(color: str = "#94a3b8", with_rates: bool = False) -> str:
+    """Standard disclaimer shown with every calculator result and on the calculator tabs."""
+    rates = (
+        f" Rates shown: {VA_RATES_DATE}."
+        f' Source: <a href="{VA_RATES_SOURCE_URL}" target="_blank" rel="noopener" '
+        f'style="color:{color};text-decoration:underline;">va.gov/disability/compensation-rates/veteran-rates/</a>.'
+        if with_rates
+        else ""
+    )
+    return (
+        f'<p style="font-size:12px;line-height:1.5;color:{color};margin:8px 10px 10px;">'
+        "<strong>Unofficial estimate.</strong> This is not a VA decision, not legal advice "
+        "and not financial advice. VA decides your actual pay. Check VA's current official "
+        f'rates at <a href="https://www.va.gov" target="_blank" rel="noopener" '
+        f'style="color:{color};text-decoration:underline;">va.gov</a>.{rates} '
+        "VAHelper is not affiliated with the Department of Veterans Affairs."
+        "</p>"
+    )
+
+
 def calculate_combined_rating(ratings_str: str) -> str:
     if not ratings_str.strip():
         return "<p style='color:#ef4444;'>Please enter at least one rating.</p>"
@@ -353,6 +377,7 @@ def calculate_combined_rating(ratings_str: str) -> str:
     <p style="font-size:11px;color:#94a3b8;margin:10px 0 0;">
       Estimate only. Verify with your VSO or the VA official combined ratings table.
     </p>
+    {_va_disclaimer_html("#64748b")}
   </div>
 </div>"""
 
@@ -465,6 +490,7 @@ def calculate_va_payment(
         <strong>va.gov/disability/compensation-rates/</strong>.
         Does not include SMC, TDIU, or other special benefits.
     </p>
+    {_va_disclaimer_html("#94a3b8", with_rates=True)}
   </div>
 </div>"""
 
@@ -1059,7 +1085,7 @@ with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA
         )
 
     with gr.Tab("🧮 Ratings Calculator"):
-        gr.HTML("<p style='color:#94a3b8;font-size:13px;margin:0 0 12px;'>The VA applies each rating to your <strong>remaining</strong> whole person — not a simple sum.</p>")
+        gr.HTML("<p style='color:#94a3b8;font-size:13px;margin:0 0 12px;'>The VA applies each rating to your <strong>remaining</strong> whole person — not a simple sum.</p>" + _va_disclaimer_html("#94a3b8"))
         with gr.Row():
             ratings_box = gr.Textbox(
                 label="Your ratings (comma-separated)",
@@ -1079,6 +1105,7 @@ with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA
             "Estimate your monthly VA disability compensation based on your combined "
             "rating and family situation. Based on <strong style='color:#e2e8f0;'>2026 VA rates</strong> (effective Dec 1, 2025)."
             "</p>"
+            + _va_disclaimer_html("#94a3b8", with_rates=True)
         )
         with gr.Row():
             pay_rating = gr.Dropdown(
@@ -1165,6 +1192,12 @@ with gr.Blocks(title="VA Claims Assistant", css=DARK_CSS, js=SPEECH_JS, head=PWA
       <br>
       <small style="color:#374151;font-size:11px;">
         General information only &mdash; not legal advice. Consult a VA-accredited attorney for your specific situation.
+      </small>
+      <br>
+      <small style="color:#94a3b8;font-size:11px;">
+        Not legal or financial advice. VAHelper is not affiliated with the Department of Veterans Affairs.
+        Official VA rates: <a href="{VA_RATES_SOURCE_URL}" target="_blank" rel="noopener"
+        style="color:#94a3b8;text-decoration:underline;">va.gov</a> ({VA_RATES_DATE}).
       </small>
     </div>'''
     )
